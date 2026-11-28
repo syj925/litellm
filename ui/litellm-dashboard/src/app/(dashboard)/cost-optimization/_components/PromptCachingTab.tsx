@@ -9,9 +9,9 @@ import {
   PromptCachingPanel,
   generalSettingsItem,
 } from "@/app/(dashboard)/router-settings/_components/general_settings";
-import CacheLeakageCard from "./CacheLeakageCard";
+import CacheLeakageCard from "@/app/(dashboard)/components/costs/CacheLeakageCard";
 import PromptCachingRequestsTable from "./PromptCachingRequestsTable";
-import { DailyActivityRange } from "./useDailyActivityRange";
+import { DailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface PromptCachingTabProps {
   accessToken: string | null;

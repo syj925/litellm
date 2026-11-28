@@ -3,7 +3,7 @@
 import ScopedSavingsTab from "@/components/shared/ScopedSavingsTab";
 import { reportingKeyId } from "@/components/UsagePage/keyActivityData";
 import { hasProxyWideSpendView, spendScopeUserId } from "@/utils/roles";
-import type { ActivityDateRange } from "@/app/(dashboard)/cost-optimization/_components/useDailyActivityRange";
+import type { ActivityDateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface KeySavingsTabProps {
   accessToken: string | null;

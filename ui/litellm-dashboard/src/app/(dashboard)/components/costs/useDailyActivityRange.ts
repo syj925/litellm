@@ -11,7 +11,7 @@ import { DailyData } from "@/components/UsagePage/types";
 import { spendScopeUserId } from "@/utils/roles";
 import { useAggregatedDailyActivity } from "@/app/(dashboard)/usage/_components/hooks/useAggregatedDailyActivity";
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface DateRange {
   from?: Date;
@@ -38,10 +38,11 @@ export interface DailyActivityRange {
 
 export type ActivityDateRange = Pick<DailyActivityRange, "dateValue" | "onDateChange">;
 
-export const useActivityDateRange = (): ActivityDateRange => {
-  const initialFrom = useMemo(() => new Date(new Date().getTime() - THIRTY_DAYS_MS), []);
-  const initialTo = useMemo(() => new Date(), []);
-  const [dateValue, setDateValue] = useState<DateRange>({ from: initialFrom, to: initialTo });
+export const useActivityDateRange = (windowDays = 30): ActivityDateRange => {
+  const [dateValue, setDateValue] = useState<DateRange>(() => {
+    const to = new Date();
+    return { from: new Date(to.getTime() - windowDays * DAY_MS), to };
+  });
   return { dateValue, onDateChange: setDateValue };
 };
 
@@ -95,7 +96,8 @@ export const useDailyActivityRange = (
   accessToken: string | null,
   userId: string | null,
   userRole: string,
+  windowDays?: number,
 ): DailyActivityRange => {
-  const dateRange = useActivityDateRange();
+  const dateRange = useActivityDateRange(windowDays);
   return useScopedDailyActivityRange(accessToken, { userId: spendScopeUserId(userRole, userId) }, dateRange);
 };

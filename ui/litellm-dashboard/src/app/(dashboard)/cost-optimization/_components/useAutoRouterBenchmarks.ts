@@ -1,7 +1,7 @@
 import { formatDate } from "@/components/networking";
 import { $api } from "@/lib/http/api";
 
-import type { DateRange } from "./useDailyActivityRange";
+import type { DateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 /**
  * The endpoint cuts on UTC days but the picker hands back local dates, so west of UTC a

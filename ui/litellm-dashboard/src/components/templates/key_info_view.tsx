@@ -20,7 +20,7 @@ import { BadgeLink } from "@/components/shared/BadgeLink";
 import { KeyInfoHeader } from "./KeyInfoHeader";
 import KeySavingsTab from "./KeySavingsTab";
 import KeyAutoRouterUsageTab from "./KeyAutoRouterUsageTab";
-import { useActivityDateRange } from "@/app/(dashboard)/cost-optimization/_components/useDailyActivityRange";
+import { useActivityDateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 import { useEffect, useMemo, useState } from "react";
 import {
   hasProxyWideSpendView,

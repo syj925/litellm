@@ -17,7 +17,7 @@ import { formatNumberWithCommas } from "@/utils/dataUtils";
 import { uiHref } from "@/utils/uiHref";
 import { usd } from "./costOptimizationUtils";
 import { benchmarksWindow as activityWindow } from "./useAutoRouterBenchmarks";
-import type { DateRange } from "./useDailyActivityRange";
+import type { DateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 const REQUESTS_PATH = "/cost_optimization/prompt_caching/requests";
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];

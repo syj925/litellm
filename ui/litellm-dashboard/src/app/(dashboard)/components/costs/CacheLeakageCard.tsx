@@ -16,7 +16,7 @@ import {
   netSavingsPerCachedToken,
   pct,
   usd,
-} from "./costOptimizationUtils";
+} from "@/app/(dashboard)/cost-optimization/_components/costOptimizationUtils";
 import { DailyActivityRange } from "./useDailyActivityRange";
 import { useCacheLeakageKeys } from "./useCacheLeakageKeys";
 

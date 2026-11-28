@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/http/schema";
 import PromptCachingRequestsTable from "./PromptCachingRequestsTable";
-import type { DateRange } from "./useDailyActivityRange";
+import type { DateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 type CacheRequest = components["schemas"]["PromptCachingRequest"];
 type RequestsResponse = components["schemas"]["PromptCachingRequestsResponse"];

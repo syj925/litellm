@@ -30,7 +30,7 @@ vi.mock("@/components/shared/advanced_date_picker", () => ({
   ),
 }));
 
-vi.mock("./CacheLeakageCard", () => ({
+vi.mock("@/app/(dashboard)/components/costs/CacheLeakageCard", () => ({
   __esModule: true,
   default: (props: unknown) => {
     mockCacheLeakageCard(props);

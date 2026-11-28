@@ -32,7 +32,7 @@ vi.mock("./key_edit_view", () => ({
   },
 }));
 
-import type { ActivityDateRange } from "@/app/(dashboard)/cost-optimization/_components/useDailyActivityRange";
+import type { ActivityDateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 const AnalyticsDateControl = ({ activity, keyToken }: { activity: ActivityDateRange; keyToken: string }) => (
   <div>

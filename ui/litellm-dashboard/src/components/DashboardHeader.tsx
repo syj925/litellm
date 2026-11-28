@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { ToolbarSeparator } from "@/components/shared/ToolbarSeparator";
 import { getBreadcrumb, navGroupsForRole } from "@/components/leftnav";
+import { isAdminRole } from "@/utils/roles";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { BlogDropdown } from "@/components/Navbar/BlogDropdown/BlogDropdown";
 import { DocsLink } from "@/components/Navbar/DocsLink/DocsLink";
@@ -45,6 +46,7 @@ export function DashboardHeader({
   const term = useTerminology();
   const { userRole } = useAuthorized();
   const { title, drillInSection } = getBreadcrumb(usePathname(), navGroupsForRole(userRole));
+  const showGatewayTools = isAdminRole(userRole);
   const isDesktop = useMediaQuery("(min-width: 768px)", { initializeWithValue: false });
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   if (isDesktop && mobileToolsOpen) setMobileToolsOpen(false);
@@ -65,19 +67,23 @@ export function DashboardHeader({
       {navigationTrigger}
       <Breadcrumb className="min-w-0 max-md:flex-1">
         <BreadcrumbList className="flex-nowrap">
-          <BreadcrumbItem className="flex-none max-md:hidden">
-            <ViewSwitcher />
-          </BreadcrumbItem>
-          <BreadcrumbSeparator className="max-md:hidden" />
-          {drillInSection && (
+          {showGatewayTools && (
             <>
-              <BreadcrumbItem className="flex-none text-muted-foreground max-md:hidden">
-                {term(drillInSection)}
+              <BreadcrumbItem className="flex-none max-md:hidden">
+                <ViewSwitcher />
               </BreadcrumbItem>
               <BreadcrumbSeparator className="max-md:hidden" />
             </>
           )}
-          <BreadcrumbItem className="min-w-0">
+          {drillInSection && (
+            <>
+              <BreadcrumbItem className="min-w-0 text-muted-foreground max-md:hidden">
+                <span className="truncate">{term(drillInSection)}</span>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="max-md:hidden" />
+            </>
+          )}
+          <BreadcrumbItem className={drillInSection ? "shrink-0" : "min-w-0"}>
             <BreadcrumbPage className="truncate">{term(title)}</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
@@ -86,7 +92,7 @@ export function DashboardHeader({
       <CommandPaletteTrigger />
 
       <div className="flex shrink-0 items-center gap-1">
-        <LiteAdmin />
+        {showGatewayTools && <LiteAdmin />}
         <div className="flex flex-none items-center gap-1 max-md:hidden">
           {showWorkerSwitch && (
             <>
@@ -94,10 +100,14 @@ export function DashboardHeader({
               <ToolbarSeparator />
             </>
           )}
-          <DocsLink />
-          <BlogDropdown />
-          {!hideCommunityLinks && <CommunityEngagementButtons />}
-          <ToolbarSeparator />
+          {showGatewayTools && (
+            <>
+              <DocsLink />
+              <BlogDropdown />
+              {!hideCommunityLinks && <CommunityEngagementButtons />}
+              <ToolbarSeparator />
+            </>
+          )}
           <ThemeToggle />
           {deploymentHealth}
           <NotificationsBell accessToken={accessToken} />
@@ -113,14 +123,18 @@ export function DashboardHeader({
               <Ellipsis />
             </PopoverTrigger>
             <PopoverContent align="end" className="max-w-[calc(100vw-2rem)]">
-              <PopoverTitle>Gateway tools</PopoverTitle>
-              <ViewSwitcher />
+              <PopoverTitle>{showGatewayTools ? "Gateway tools" : "Settings"}</PopoverTitle>
+              {showGatewayTools && <ViewSwitcher />}
               {showWorkerSwitch && <WorkerDropdown onWorkerSwitch={handleWorkerSwitch} />}
               <div className="flex flex-wrap items-center gap-2">
                 <ThemeToggle />
-                <DocsLink />
-                <BlogDropdown />
-                {!hideCommunityLinks && <CommunityEngagementButtons />}
+                {showGatewayTools && (
+                  <>
+                    <DocsLink />
+                    <BlogDropdown />
+                    {!hideCommunityLinks && <CommunityEngagementButtons />}
+                  </>
+                )}
               </div>
             </PopoverContent>
           </Popover>

@@ -25,7 +25,7 @@ import {
   useScopedDailyActivityRange,
   type ActivityDateRange,
   type ScopedActivityInput,
-} from "@/app/(dashboard)/cost-optimization/_components/useDailyActivityRange";
+} from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface ScopedSavingsTabProps {
   accessToken: string | null;

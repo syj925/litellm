@@ -10,6 +10,7 @@ const { mockUsePluginMode, mockUseUISettings, state } = vi.hoisted(() => {
     enableChatUI: false,
     pathname: "/ui/logs",
     isDesktop: false,
+    userRole: "Admin",
   };
   return {
     state,
@@ -21,6 +22,9 @@ const { mockUsePluginMode, mockUseUISettings, state } = vi.hoisted(() => {
 vi.mock("@/contexts/PluginModeContext", () => ({ usePluginMode: mockUsePluginMode }));
 vi.mock("@/app/(dashboard)/hooks/uiSettings/useUISettings", () => ({ useUISettings: mockUseUISettings }));
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
+vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
+  default: () => ({ userRole: state.userRole, userId: "user-1", isViewOnly: false, accessToken: null }),
+}));
 vi.mock("usehooks-ts", () => ({ useMediaQuery: () => state.isDesktop }));
 vi.mock("@/hooks/useWorker", () => ({ useWorker: () => ({ isControlPlane: false, selectedWorker: null }) }));
 vi.mock("@/app/(dashboard)/hooks/useDisableShowPrompts", () => ({ useDisableShowPrompts: () => false }));
@@ -49,6 +53,7 @@ describe("DashboardHeader breadcrumb", () => {
     state.enableChatUI = false;
     state.pathname = "/ui/logs";
     state.isDesktop = false;
+    state.userRole = "Admin";
     localStorage.clear();
   });
 
@@ -148,5 +153,41 @@ describe("DashboardHeader breadcrumb", () => {
       </CommandPaletteProvider>,
     );
     expect(screen.queryByRole("dialog", { name: "Gateway tools" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DashboardHeader for customers", () => {
+  afterEach(() => {
+    state.pathname = "/ui/logs";
+    state.isDesktop = false;
+    state.userRole = "Admin";
+  });
+
+  it("keeps the gateway operator's tools out of a customer's top bar", () => {
+    state.isDesktop = true;
+    state.userRole = "Internal User";
+    renderDashboardHeader();
+
+    expect(screen.queryByRole("button", { name: "Aria Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /docs/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /AI Gateway/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the operator's tools to an admin", () => {
+    state.isDesktop = true;
+    renderDashboardHeader();
+
+    expect(screen.getByRole("button", { name: "Aria Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /docs/i })).toBeInTheDocument();
+  });
+
+  it("puts the Spend & Usage section before a customer's page title", () => {
+    state.userRole = "Internal User";
+    state.isDesktop = true;
+    state.pathname = "/ui/spend-limits";
+    renderDashboardHeader();
+
+    expect(screen.getByText("Spend & Usage")).toBeInTheDocument();
+    expect(screen.getByText("Spend Limits")).toBeInTheDocument();
   });
 });

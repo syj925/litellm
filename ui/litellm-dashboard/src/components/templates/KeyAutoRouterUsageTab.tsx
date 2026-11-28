@@ -3,7 +3,7 @@
 import React from "react";
 
 import { AutoRouterUsageView } from "@/app/(dashboard)/cost-optimization/_components/AutoRouterBenchmarksTab";
-import type { ActivityDateRange } from "@/app/(dashboard)/cost-optimization/_components/useDailyActivityRange";
+import type { ActivityDateRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface KeyAutoRouterUsageTabProps {
   accessToken: string | null;

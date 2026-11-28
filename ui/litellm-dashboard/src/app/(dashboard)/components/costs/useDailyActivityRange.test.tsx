@@ -40,6 +40,16 @@ describe("useDailyActivityRange", () => {
     expect(mockUseAggregatedDailyActivity).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [undefined, 30],
+    [7, 7],
+  ])("opens a window of windowDays=%s as the last %i days", (windowDays, days) => {
+    const { result } = renderHook(() => useActivityDateRange(windowDays));
+    const { from, to } = result.current.dateValue;
+
+    expect(to!.getTime() - from!.getTime()).toBe(days * 24 * 60 * 60 * 1000);
+  });
+
   it("fetches every user's activity for an admin through the aggregated endpoint", async () => {
     renderHook(() => useDailyActivityRange("test-token", "u1", "proxy_admin"));
 

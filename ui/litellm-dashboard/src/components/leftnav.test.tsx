@@ -720,11 +720,11 @@ describe("customer navigation", () => {
     expect(screen.queryByRole("link", { name: "Playground" })).not.toBeInTheDocument();
   });
 
-  it("opens Spend & Usage on its first page", () => {
+  it("opens Spend & Usage on its overview", () => {
     mockUseAuthorized.mockReturnValue(customerAuth("internal"));
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    expect(screen.getByRole("link", { name: "Spend & Usage" })).toHaveAttribute("href", "/ui/usage");
+    expect(screen.getByRole("link", { name: "Spend & Usage" })).toHaveAttribute("href", "/ui/spend");
   });
 
   it("swaps the sidebar to the section's own pages with a way back while inside Spend & Usage", () => {
@@ -738,7 +738,7 @@ describe("customer navigation", () => {
       within(screen.getByRole("navigation", { name: "Spend & Usage" }))
         .getAllByRole("link")
         .map((link) => link.textContent?.trim()),
-    ).toEqual(["Spend & Usage", "Usage", "Rate Limits"]);
+    ).toEqual(["Spend & Usage", "Overview", "Usage", "Spend Limits", "Rate Limits", "Cache Analysis"]);
     expect(screen.queryByRole("link", { name: "Teams" })).not.toBeInTheDocument();
   });
 

@@ -12,7 +12,7 @@ import UsageTab from "./UsageTab";
 import PromptCompressionTab from "./PromptCompressionTab";
 import PromptCachingTab from "./PromptCachingTab";
 import AutoRouterBenchmarksTab from "./AutoRouterBenchmarksTab";
-import { useDailyActivityRange } from "./useDailyActivityRange";
+import { useDailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface CostOptimizationViewProps {
   accessToken: string | null;

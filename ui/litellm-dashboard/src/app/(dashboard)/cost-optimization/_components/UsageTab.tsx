@@ -27,7 +27,7 @@ import {
   withStartAnchor,
 } from "./costOptimizationUtils";
 import SavingsTiles from "@/components/shared/SavingsTiles";
-import { DailyActivityRange } from "./useDailyActivityRange";
+import { DailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 
 interface UsageTabProps {
   accessToken: string | null;
