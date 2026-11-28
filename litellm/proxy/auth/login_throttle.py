@@ -54,7 +54,7 @@ WINDOW_KEY: Final = "failed_login_window_seconds"
 BLOCK_KEY: Final = "failed_login_block_seconds"
 TRUSTED_PROXY_RANGES_KEY: Final = "trusted_proxy_ranges"
 
-_REDIS_FAILURES: Final = (RedisError, RedisCircuitBreakerOpenError, OSError, asyncio.TimeoutError)
+REDIS_FAILURES: Final = (RedisError, RedisCircuitBreakerOpenError, OSError, asyncio.TimeoutError)
 _LOCAL_BLOCK_EXPIRY: Final = TypeAdapter[float | None](float | None)
 _SOURCE_LIMIT_OVERRIDES: Final = TypeAdapter[Mapping[str, object]](Mapping[str, object])
 _RANGE_ENTRIES: Final = TypeAdapter[tuple[object, ...]](tuple[object, ...])
@@ -357,7 +357,7 @@ class LoginThrottle:
             return _LUA_BLOCK_TTLS.validate_python(
                 await self.redis_cache.async_register_script(_BLOCK_TTLS_LUA)(keys, ())
             )
-        except _REDIS_FAILURES as err:
+        except REDIS_FAILURES as err:
             self._warn_redis(err)
             return LOGIN_THROTTLE_NOT_BLOCKED
 
@@ -381,7 +381,7 @@ class LoginThrottle:
                         keys, (self.user_limit, source_limit, self.window_seconds, self.block_seconds)
                     )
                 )
-            except _REDIS_FAILURES as err:
+            except REDIS_FAILURES as err:
                 self._warn_redis(err)
         user_block: Final = self._local_bump(keys.pair_counter, keys.pair_block, self.user_limit)
         if source_limit == 0 or user_block > 0:
@@ -404,7 +404,7 @@ class LoginThrottle:
         if self.redis_cache is not None:
             try:
                 await self.redis_cache.async_delete_cache(pair_counter)
-            except _REDIS_FAILURES as err:
+            except REDIS_FAILURES as err:
                 self._warn_redis(err)
         self.counters.delete_cache(pair_counter)
 

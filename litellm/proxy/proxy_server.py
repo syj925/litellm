@@ -778,6 +778,8 @@ from litellm.proxy.management_endpoints.request_error_endpoints import (
 from litellm.proxy.management_endpoints.router_settings_endpoints import (
     router as router_settings_router,
 )
+from litellm.proxy.management_endpoints.signup_endpoints import router as signup_router
+from litellm.proxy.management_endpoints.signup_endpoints import self_signup_startup_warnings
 from litellm.proxy.management_endpoints.session_endpoints import (
     router as session_management_router,
 )
@@ -7035,11 +7037,14 @@ class ProxyConfig:
                         "claude_code_marketplace_auth_required",
                         "vertex_ai_pass_through_drop_anthropic_betas",
                         "request_tag_mappings",
+                        "self_signup",
                     )
                     if name in typed_general_settings
                 }
             )
         )
+        for signup_warning in self_signup_startup_warnings(typed_general_settings, os.environ):
+            verbose_proxy_logger.warning(signup_warning)
 
         if general_settings.get("mcp_advertised_versions") is not None:
             from litellm.types.mcp import MCPAdvertisedVersions
@@ -21816,6 +21821,7 @@ app.include_router(request_error_router)
 app.include_router(telemetry_router)
 app.include_router(enterprise_router)
 app.include_router(ui_discovery_endpoints_router)
+app.include_router(signup_router)
 app.include_router(agent_skills_discovery_router)
 # Eager: /models/{name}:method overlaps with the OpenAI /models endpoint.
 app.include_router(google_router)

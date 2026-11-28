@@ -16,4 +16,5 @@ class UiDiscoveryEndpoints(LiteLLMBaseModel):
     mcp_stdio_enabled: bool = False
     use_si_terminology: bool = False
     claude_code_marketplace_auth_required: bool = False
+    self_signup_enabled: bool = False
     workers: list[WorkerRegistryEntry] = Field(default=[])

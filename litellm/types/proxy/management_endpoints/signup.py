@@ -1,0 +1,90 @@
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Final, Literal, TypeAlias
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, TypeAdapter, ValidationError
+
+from litellm._logging import verbose_proxy_logger
+from litellm.litellm_core_utils.duration_parser import duration_in_seconds
+
+
+def _parseable_duration(duration: str) -> str:
+    _ = duration_in_seconds(duration)
+    return duration
+
+
+class SelfSignupOff(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: Literal[False] = False
+
+
+class SelfSignupOn(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: Literal[True]
+    tier_id: str = Field(min_length=1)
+    models: tuple[str, ...] = Field(min_length=1)
+    max_budget: float = Field(ge=0)
+    budget_duration: Annotated[str, AfterValidator(_parseable_duration)] | None = None
+    max_attempts_per_source_per_hour: int = Field(default=5, ge=1)
+    max_signups_per_hour: int = Field(default=30, ge=1)
+    max_members_per_org: int = Field(default=10, ge=1)
+    max_invites_per_org_per_hour: int = Field(default=20, ge=1)
+    allow_insecure_http: bool = False
+
+
+SelfSignupSettings: TypeAlias = Annotated[SelfSignupOff | SelfSignupOn, Field(discriminator="enabled")]
+SELF_SIGNUP_SETTINGS: Final = TypeAdapter[SelfSignupOff | SelfSignupOn](SelfSignupSettings)
+
+
+@dataclass(frozen=True, slots=True)
+class InvalidSelfSignup:
+    pass
+
+
+def read_self_signup_settings(
+    general_settings: Mapping[str, object],
+) -> SelfSignupOff | SelfSignupOn | InvalidSelfSignup:
+    raw: Final = general_settings.get("self_signup")
+    if raw is None:
+        return SelfSignupOff()
+    try:
+        return SELF_SIGNUP_SETTINGS.validate_python(raw)
+    except ValidationError as e:
+        verbose_proxy_logger.error("general_settings.self_signup is invalid, so sign-up stays closed: %s", e)
+        return InvalidSelfSignup()
+
+
+def self_signup_enabled_in_config(general_settings: Mapping[str, object]) -> bool:
+    return isinstance(read_self_signup_settings(general_settings), SelfSignupOn)
+
+
+NormalizedEmail: TypeAlias = Annotated[EmailStr, Field(max_length=254), AfterValidator(str.lower)]
+
+
+class SignupRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    email: NormalizedEmail
+    password: str = Field(min_length=1, max_length=256)
+
+
+InviteRole: TypeAlias = Literal["admin", "member", "viewer"]
+
+
+class MemberInviteRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    organization_id: str
+    email: NormalizedEmail
+    role: InviteRole
+
+
+class MemberInviteResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: str
+    invitation_id: str
+    expires_at: datetime

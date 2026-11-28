@@ -2,7 +2,7 @@
 import os
 from typing import Final
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from litellm.proxy.common_utils.claude_code_marketplace_auth import marketplace_auth_required
 from litellm.proxy.common_utils.html_forms.default_credentials_hint import should_hide_default_credentials_hint
@@ -16,10 +16,13 @@ router: Final = APIRouter()
 
 @router.get("/.well-known/litellm-ui-config", response_model=UiDiscoveryEndpoints)
 @router.get("/litellm/.well-known/litellm-ui-config", response_model=UiDiscoveryEndpoints)  # if mounted at root path
-async def get_ui_config():
+async def get_ui_config(request: Request) -> UiDiscoveryEndpoints:
     from litellm.proxy.auth.auth_utils import has_user_setup_sso
-    from litellm.proxy.proxy_server import general_settings
+    from litellm.proxy.management_endpoints.signup_endpoints import SignupOpen, signup_availability
+    from litellm.proxy.proxy_server import general_settings_view, master_key, prisma_client
     from litellm.proxy.utils import get_proxy_base_url, get_server_root_path
+
+    general_settings: Final = general_settings_view()
 
     auto_redirect_ui_login_to_sso: Final = (
         os.getenv("AUTO_REDIRECT_UI_LOGIN_TO_SSO", "false").lower() == "true"
@@ -53,4 +56,15 @@ async def get_ui_config():
         mcp_stdio_enabled=is_mcp_stdio_enabled(),
         use_si_terminology=use_si_terminology,
         claude_code_marketplace_auth_required=marketplace_auth_required(),
+        self_signup_enabled=isinstance(
+            signup_availability(
+                general_settings,
+                os.environ,
+                request,
+                sso_configured=sso_configured,
+                has_db=prisma_client is not None,
+                has_master_key=master_key is not None,
+            ),
+            SignupOpen,
+        ),
     )

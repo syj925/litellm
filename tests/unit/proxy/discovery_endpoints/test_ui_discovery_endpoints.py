@@ -1,4 +1,5 @@
 import os
+from collections.abc import Mapping
 from typing import Final
 from unittest.mock import MagicMock, patch
 
@@ -553,3 +554,71 @@ def test_ui_config_reports_whether_the_marketplace_requires_a_key_as_the_marketp
 
     assert response.status_code == 200
     assert response.json()["claude_code_marketplace_auth_required"] is expected
+
+
+_SIGNUP_ON: Final[Mapping[str, object]] = {
+    "enabled": True,
+    "tier_id": "free",
+    "models": ["gpt-mini"],
+    "max_budget": 0,
+}
+
+
+@pytest.mark.parametrize(
+    ("settings", "base_url", "signup_enabled", "hint_hidden"),
+    [
+        pytest.param(
+            {"trusted_proxy_ranges": [], "self_signup": _SIGNUP_ON}, "https://proxy.test", True, True, id="open"
+        ),
+        pytest.param({"self_signup": _SIGNUP_ON}, "https://proxy.test", False, True, id="no_trusted_proxy_ranges"),
+        pytest.param(
+            {"trusted_proxy_ranges": [], "self_signup": _SIGNUP_ON}, "http://proxy.test", False, True, id="http"
+        ),
+        pytest.param(
+            {"trusted_proxy_ranges": [], "self_signup": {**_SIGNUP_ON, "allow_insecure_http": True}},
+            "http://proxy.test",
+            True,
+            True,
+            id="http_opt_in",
+        ),
+        pytest.param(
+            {"trusted_proxy_ranges": [], "self_signup": {"enabled": False}},
+            "https://proxy.test",
+            False,
+            False,
+            id="off",
+        ),
+    ],
+)
+def test_ui_config_reports_signup_availability_and_hides_the_hint_whenever_signup_is_configured(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Mapping[str, object],
+    base_url: str,
+    signup_enabled: bool,
+    hint_hidden: bool,
+) -> None:
+    import litellm.proxy.proxy_server
+
+    monkeypatch.setattr(litellm.proxy.proxy_server, "general_settings", settings)
+    monkeypatch.setattr(litellm.proxy.proxy_server, "prisma_client", MagicMock())
+    monkeypatch.setattr(litellm.proxy.proxy_server, "master_key", "sk-master")
+    for name in (
+        "PROXY_BASE_URL",
+        "UI_PASSWORD",
+        "LITELLM_HIDE_DEFAULT_CREDENTIALS_HINT",
+        "LITELLM_DISABLE_SELF_SIGNUP",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    app: Final[FastAPI] = FastAPI()
+    app.include_router(router)
+
+    with (
+        patch("litellm.proxy.utils.get_server_root_path", return_value="/"),
+        patch("litellm.proxy.utils.get_proxy_base_url", return_value=None),
+        patch("litellm.proxy.auth.auth_utils.has_user_setup_sso", return_value=False),
+    ):
+        response: Final = TestClient(app, base_url=base_url).get("/.well-known/litellm-ui-config")
+
+    assert response.status_code == 200
+    assert response.json()["self_signup_enabled"] is signup_enabled
+    assert response.json()["hide_default_credentials_hint"] is hint_hidden

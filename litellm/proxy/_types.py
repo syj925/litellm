@@ -86,6 +86,7 @@ from litellm.types.proxy.carried_budget_state import (
     UserBudgetSnapshot as UserBudgetSnapshot,  # noqa: PLC0414  # public re-export
 )
 from litellm.types.proxy.control_plane_endpoints import WorkerRegistryEntry
+from litellm.types.proxy.management_endpoints.signup import SelfSignupSettings
 from litellm.types.proxy.request_tag_mappings import RequestTagMapping
 from litellm.types.proxy.spend_capture_rate import SpendCaptureRateCheckSettings
 from litellm.types.router import AllowedModelRegion, RouterErrors, UpdateRouterConfig
@@ -3005,6 +3006,10 @@ class ConfigGeneralSettings(LiteLLMPydanticObjectBase):
     trusted_proxy_ranges: list[str] | None = Field(
         None,
         description="CIDR ranges of trusted reverse proxies allowed to provide identity headers for header-based auth paths such as enable_oauth2_proxy_auth and custom_ui_sso_sign_in_handler, and whose X-Forwarded-For is used to attribute Admin UI sign-in attempts to a source address. Set it to an empty list when clients connect directly, so the peer address is the source. Left unset, or containing an entry that is not an address or CIDR range, the per-source sign-in limit is off.",
+    )
+    self_signup: SelfSignupSettings | None = Field(
+        default=None,
+        description="Public self sign-up for the Admin UI. Off unless `enabled: true` is set together with `tier_id`, a non-empty `models` list and `max_budget`, none of which have defaults. Each sign-up creates a personal organization on that tier, with those models and that budget, and an account that is its org admin. New free spend is bounded by `max_signups_per_hour` (default 30) times `max_budget` dollars per hour. Sign-up also needs `trusted_proxy_ranges`, HTTPS unless `allow_insecure_http: true`, no SSO and a database. Other keys: `budget_duration`, `max_attempts_per_source_per_hour` (default 5), `max_members_per_org` (default 10), `max_invites_per_org_per_hour` (default 20). Set `LITELLM_DISABLE_SELF_SIGNUP=true` to close it without a config change.",
     )
     store_model_in_db: bool | None = Field(
         None,
