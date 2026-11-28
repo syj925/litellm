@@ -27,3 +27,4 @@ class LiteLLM_OrganizationTable(LiteLLMPydanticObjectBase):
     litellm_budget_table: LiteLLM_BudgetTable | None = None
     object_permission: LiteLLM_ObjectPermissionTable | None = None
     object_permission_id: str | None = None
+    tier_id: str | None = None

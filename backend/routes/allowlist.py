@@ -56,6 +56,7 @@ BACKEND_PATH_PREFIXES: tuple[str, ...] = (
     "/coordination_redis/",
     "/cost_tracking",
     "/subscription_accounts/",
+    "/rate_limit_tier/",
     "/cost_optimization/",
     "/cost/",
     "/credentials",

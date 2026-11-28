@@ -28,6 +28,7 @@ from litellm.models.object_permission import LiteLLM_ObjectPermissionTable
 from litellm.models.organization import LiteLLM_OrganizationTable
 from litellm.models.organization_membership import LiteLLM_OrganizationMembershipTable
 from litellm.models.project import LiteLLM_ProjectTable
+from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, TierModelLimit
 from litellm.models.skills import LiteLLM_SkillsTable
 from litellm.models.spend_logs import LiteLLM_ErrorLogs, LiteLLM_SpendLogs
 from litellm.models.subscription_account import LiteLLM_SubscriptionAccountTable
@@ -58,6 +59,7 @@ __all__ = [
     "LiteLLM_OrganizationTable",
     "LiteLLM_ProjectTable",
     "LiteLLM_ProxyModelTable",
+    "LiteLLM_RateLimitTierTable",
     "LiteLLM_SkillsTable",
     "LiteLLM_SpendLogs",
     "LiteLLM_SubscriptionAccountTable",
@@ -67,4 +69,5 @@ __all__ = [
     "LiteLLM_TeamTable",
     "LiteLLM_UserTable",
     "LiteLLM_VerificationToken",
+    "TierModelLimit",
 ]

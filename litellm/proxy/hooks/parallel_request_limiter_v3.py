@@ -25,6 +25,7 @@ from typing import (
     Protocol,
     TypeAlias,
     TypedDict,
+    cast,
 )
 
 from fastapi import HTTPException
@@ -78,6 +79,18 @@ from litellm.proxy.hooks.batch_enqueued_tokens import (
     BatchEnqueuedTokenStore,
     batch_response_view,
     canonical_provider_batch_id,
+)
+from litellm.proxy.hooks.org_tier_rate_limits import (
+    FULL_UTILIZATION_BPS,
+    ORG_TIER_ITPM_DESCRIPTOR_KEY,
+    ORG_TIER_OTPM_DESCRIPTOR_KEY,
+    ORG_TIER_RPM_DESCRIPTOR_KEY,
+    TIER_METRIC_BY_DESCRIPTOR_KEY,
+    OrgTierResolver,
+    TierPeakStore,
+    TierUtilization,
+    org_tier_descriptor_value,
+    resolve_org_tier_from_db,
 )
 from litellm.proxy.hooks.rate_limiter_utils import resolve_llm_provider_for_rate_limit
 from litellm.proxy.spend_tracking.input_tokens import (
@@ -546,6 +559,15 @@ _AUDIO_BYTES_PER_TOKEN: Final = 1600
 # on the same project+model simultaneously without colliding on cache keys.
 PROJECT_ITPM_DESCRIPTOR_KEY: Final = "model_per_project_itpm"
 PROJECT_OTPM_DESCRIPTOR_KEY: Final = "model_per_project_otpm"
+ITPM_DESCRIPTOR_KEYS: Final = frozenset({PROJECT_ITPM_DESCRIPTOR_KEY, ORG_TIER_ITPM_DESCRIPTOR_KEY})
+OTPM_DESCRIPTOR_KEYS: Final = frozenset({PROJECT_OTPM_DESCRIPTOR_KEY, ORG_TIER_OTPM_DESCRIPTOR_KEY})
+IO_TOKEN_DESCRIPTOR_KEYS: Final = ITPM_DESCRIPTOR_KEYS | OTPM_DESCRIPTOR_KEYS
+
+
+def _is_counter_of(counter_key: str, descriptor_keys: frozenset[str]) -> bool:
+    return any(f"{{{descriptor_key}:" in counter_key for descriptor_key in descriptor_keys)
+
+
 PTU_TEAM_DESCRIPTOR_KEY: Final = "model_per_team_ptu"
 # How long an acquired slot counts toward the in-flight total before it is
 # considered leaked (worker crashed without any release callback firing) and
@@ -820,6 +842,32 @@ def claim_request_stash_for_data(data: dict) -> RequestRateLimiterStash:
     return stash
 
 
+def tier_utilizations(
+    statuses: Sequence[RateLimitStatus], org_id: str, model_group: str, rejected_by: str | None
+) -> tuple[TierUtilization, ...]:
+    descriptor_value: Final = org_tier_descriptor_value(org_id, model_group)
+    rejected_metric: Final = TIER_METRIC_BY_DESCRIPTOR_KEY.get(rejected_by) if rejected_by is not None else None
+    admitted: Final = tuple(
+        TierUtilization(
+            model_group=model_group,
+            metric=TIER_METRIC_BY_DESCRIPTOR_KEY[status["descriptor_key"]],
+            utilization_bps=(status["current_limit"] - status["limit_remaining"])
+            * FULL_UTILIZATION_BPS
+            // status["current_limit"],
+        )
+        for status in statuses
+        if status["descriptor_key"] in TIER_METRIC_BY_DESCRIPTOR_KEY
+        and status.get("descriptor_value") == descriptor_value
+        and status["current_limit"] > 0
+    )
+    rejected: Final = (
+        (TierUtilization(model_group=model_group, metric=rejected_metric, utilization_bps=FULL_UTILIZATION_BPS),)
+        if rejected_metric is not None
+        else ()
+    )
+    return (*admitted, *rejected)
+
+
 def _ended_before_slot_reuse(ended_at: datetime | None, reused_at: datetime | None) -> bool:
     if ended_at is None or reused_at is None or (ended_at.tzinfo is None) != (reused_at.tzinfo is None):
         return False
@@ -896,8 +944,12 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         ] = _resolve_ptu_team_ceiling_via_proxy_router,
         fail_closed_resolver: Callable[[], bool] = _fail_closed_rate_limit_enforcement_from_general_settings,
         force_hash_tag_grouping_resolver: Callable[[], bool] = _force_redis_hash_tag_grouping_from_litellm_settings,
+        org_tier_resolver: OrgTierResolver = resolve_org_tier_from_db,
+        tier_peak_store: TierPeakStore | None = None,
     ):
         self.internal_usage_cache = internal_usage_cache
+        self._org_tier_resolver = org_tier_resolver
+        self.tier_peak_store = tier_peak_store or TierPeakStore(internal_usage_cache)
         self._time_provider = time_provider or datetime.now
         self._tag_rate_limit_resolver = tag_rate_limit_resolver
         self._model_group_resolver = model_group_resolver
@@ -2789,7 +2841,7 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                 ),
             )
             for d in descriptors
-            if d["key"] not in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
+            if d["key"] not in IO_TOKEN_DESCRIPTOR_KEYS
             and (d.get("rate_limit") or {}).get("tokens_per_unit") is not None
         ]
         if not tpm_descriptors:
@@ -2867,8 +2919,8 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         configured, or if the reservation failed), for the caller to stash
         for post-call reconciliation.
         """
-        itpm_descriptors: Final = [d for d in descriptors if d["key"] == PROJECT_ITPM_DESCRIPTOR_KEY]
-        otpm_descriptors: Final = [d for d in descriptors if d["key"] == PROJECT_OTPM_DESCRIPTOR_KEY]
+        itpm_descriptors: Final = [d for d in descriptors if d["key"] in ITPM_DESCRIPTOR_KEYS]
+        otpm_descriptors: Final = [d for d in descriptors if d["key"] in OTPM_DESCRIPTOR_KEYS]
 
         if not itpm_descriptors and not otpm_descriptors:
             return RateLimitResponse(overall_code="OK", statuses=[]), 0, 0
@@ -2955,6 +3007,11 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
             user_api_key_dict=user_api_key_dict,
             requested_model=requested_model,
             descriptors=descriptors,
+        )
+        descriptors.extend(
+            d
+            for d in await self.create_org_tier_rate_limit_descriptors(user_api_key_dict, requested_model)
+            if d["key"] in IO_TOKEN_DESCRIPTOR_KEYS
         )
         if not descriptors:
             return
@@ -3381,6 +3438,33 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                 )
 
         return descriptors
+
+    async def create_org_tier_rate_limit_descriptors(
+        self, user_api_key_dict: UserAPIKeyAuth, requested_model: str | None
+    ) -> tuple[RateLimitDescriptor, ...]:
+        model: Final = self._rate_limited_model(requested_model)
+        org_id: Final = user_api_key_dict.org_id
+        if model is None or org_id is None:
+            return ()
+        tier: Final = await self._org_tier_resolver(org_id)
+        limit: Final = tier.limit_for(model.requested, model.group) if tier is not None else None
+        if limit is None:
+            return ()
+        value: Final = org_tier_descriptor_value(org_id, model.group)
+        candidates: Final = (
+            (ORG_TIER_RPM_DESCRIPTOR_KEY, limit.rpm, None),
+            (ORG_TIER_ITPM_DESCRIPTOR_KEY, None, limit.itpm),
+            (ORG_TIER_OTPM_DESCRIPTOR_KEY, None, limit.otpm),
+        )
+        return tuple(
+            RateLimitDescriptor(
+                key=key,
+                value=value,
+                rate_limit={"requests_per_unit": rpm, "tokens_per_unit": tokens, "window_size": self.window_size},
+            )
+            for key, rpm, tokens in candidates
+            if rpm is not None or tokens is not None
+        )
 
     async def _create_tag_rate_limit_descriptors(self, data: Mapping[str, object]) -> tuple[RateLimitDescriptor, ...]:
         tags: Final = tuple(dict.fromkeys(get_tags_from_request_body(data)))
@@ -4076,16 +4160,14 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         if not isinstance(data, dict):
             return
         stash: Final = claim_request_stash_for_data(data)
-        io_token_descriptors: Final = [
-            d for d in descriptors if d["key"] in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
-        ]
+        io_token_descriptors: Final = [d for d in descriptors if d["key"] in IO_TOKEN_DESCRIPTOR_KEYS]
         if not io_token_descriptors:
             return
 
         configured_otpm_limits: Final = [
             int(v)
             for d in io_token_descriptors
-            if d["key"] == PROJECT_OTPM_DESCRIPTOR_KEY
+            if d["key"] in OTPM_DESCRIPTOR_KEYS
             for v in [(d.get("rate_limit") or {}).get("tokens_per_unit")]
             if v is not None
         ]
@@ -4153,25 +4235,25 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
 
         if itpm_reserved > 0:
             itpm_scopes: Final = tuple(
-                (d["key"], d["value"]) for d in io_token_descriptors if d["key"] == PROJECT_ITPM_DESCRIPTOR_KEY
+                (d["key"], d["value"]) for d in io_token_descriptors if d["key"] in ITPM_DESCRIPTOR_KEYS
             )
             stash.itpm_reserved_tokens = itpm_reserved
             stash.itpm_reserved_scopes = frozenset(itpm_scopes)
             stash.itpm_reserved_window_identities = frozenset(
                 (counter_key, window_start, backend)
                 for counter_key, window_start, backend in io_response.get("reservation_windows", frozenset())
-                if "model_per_project_itpm" in counter_key
+                if _is_counter_of(counter_key, ITPM_DESCRIPTOR_KEYS)
             )
         if otpm_reserved > 0:
             otpm_scopes: Final = tuple(
-                (d["key"], d["value"]) for d in io_token_descriptors if d["key"] == PROJECT_OTPM_DESCRIPTOR_KEY
+                (d["key"], d["value"]) for d in io_token_descriptors if d["key"] in OTPM_DESCRIPTOR_KEYS
             )
             stash.otpm_reserved_tokens = otpm_reserved
             stash.otpm_reserved_scopes = frozenset(otpm_scopes)
             stash.otpm_reserved_window_identities = frozenset(
                 (counter_key, window_start, backend)
                 for counter_key, window_start, backend in io_response.get("reservation_windows", frozenset())
-                if "model_per_project_otpm" in counter_key
+                if _is_counter_of(counter_key, OTPM_DESCRIPTOR_KEYS)
             )
 
         if stash.rate_limit_response is not None:
@@ -4230,6 +4312,7 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         return [
             *descriptors,
             *self.create_organization_rate_limit_descriptor(user_api_key_dict, requested_model),
+            *await self.create_org_tier_rate_limit_descriptors(user_api_key_dict, requested_model),
             *await self._create_tag_rate_limit_descriptors(data),
         ]
 
@@ -4302,13 +4385,6 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         Pre-call hook to check rate limits before making the API call.
         Supports dynamic rate limiting based on deployment health.
         """
-        verbose_proxy_logger.debug("Inside Rate Limit Pre-Call Hook")
-
-        stash: Final = claim_request_stash_for_data(data)
-        reuses_request_slot: Final = call_type == CallTypes.call_mcp_tool.value and stash.parallel_slot is not None
-        if reuses_request_slot:
-            stash.parallel_slot_reused_at = self._get_current_time()
-
         #########################################################
         # Check if the call type has a specific rate limiter
         # eg. for Batch APIs we need to use the batch rate limiter to read the input file and count the tokens and requests
@@ -4321,6 +4397,53 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                 data=data,
                 call_type=call_type,
             )
+        request_body: Final = cast("dict[str, object]", data)  # cast-ok: hook contract types the body as bare dict
+        try:
+            await self._enforce_pre_call_rate_limits(
+                user_api_key_dict=user_api_key_dict,
+                data=request_body,
+                call_type=call_type,
+                endpoint_type=endpoint_type,
+            )
+        except ProxyRateLimitError as error:
+            await self._record_tier_peaks(user_api_key_dict, request_body, rejected_by=error.descriptor_key)
+            raise
+        await self._record_tier_peaks(user_api_key_dict, request_body, rejected_by=None)
+        return None
+
+    async def _record_tier_peaks(
+        self, user_api_key_dict: UserAPIKeyAuth, data: Mapping[str, object], rejected_by: str | None
+    ) -> None:
+        org_id: Final = user_api_key_dict.org_id
+        requested_model: Final = data.get("model")
+        model: Final = self._rate_limited_model(requested_model if isinstance(requested_model, str) else None)
+        if org_id is None or model is None:
+            return
+        stash: Final = get_request_stash()
+        statuses: Final = (
+            stash.rate_limit_response["statuses"] if stash is not None and stash.rate_limit_response is not None else []
+        )
+        utilizations: Final = tier_utilizations(statuses, org_id, model.group, rejected_by)
+        if not utilizations:
+            return
+        try:
+            await self.tier_peak_store.record(org_id, utilizations, self._get_current_time())
+        except Exception:  # noqa: BLE001  # peak tracking is best-effort and must never fail the request it observes
+            verbose_proxy_logger.debug("failed to record rate-limit tier peak utilization", exc_info=True)
+
+    async def _enforce_pre_call_rate_limits(
+        self,
+        user_api_key_dict: UserAPIKeyAuth,
+        data: dict[str, object],  # mutable-ok: the proxy hook contract hands over the body the output cap rewrites
+        call_type: str,
+        endpoint_type: EndpointType,
+    ) -> None:
+        verbose_proxy_logger.debug("Inside Rate Limit Pre-Call Hook")
+
+        stash: Final = claim_request_stash_for_data(data)
+        reuses_request_slot: Final = call_type == CallTypes.call_mcp_tool.value and stash.parallel_slot is not None
+        if reuses_request_slot:
+            stash.parallel_slot_reused_at = self._get_current_time()
 
         request_data: Final = _REQUEST_RATE_LIMIT_DATA.validate_python(data)
         model_value: Final = request_data.get("model")
@@ -4366,9 +4489,7 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
             first_pass_descriptors: Final = (
                 descriptors
                 if self.tpm_reservation_enabled
-                else tuple(
-                    d for d in descriptors if d["key"] not in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
-                )
+                else tuple(d for d in descriptors if d["key"] not in IO_TOKEN_DESCRIPTOR_KEYS)
             )
             response: Final = await self.should_rate_limit(
                 descriptors=first_pass_descriptors,
@@ -4410,7 +4531,7 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                 if d["key"] == PTU_TEAM_DESCRIPTOR_KEY and ptu_raw_output_limit is not None
                 else int(v)
                 for d in descriptors
-                if d["key"] not in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
+                if d["key"] not in IO_TOKEN_DESCRIPTOR_KEYS
                 and (v := (d.get("rate_limit") or {}).get("tokens_per_unit")) is not None
             )
             has_tpm_limits: Final = bool(configured_tpm_limits)
@@ -4520,7 +4641,7 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                     stash.reserved_scopes = frozenset(
                         (d["key"], d["value"])
                         for d in descriptors
-                        if d["key"] not in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
+                        if d["key"] not in IO_TOKEN_DESCRIPTOR_KEYS
                         and (d.get("rate_limit") or {}).get("tokens_per_unit") is not None
                     )
                     tpm_reservation_scopes = tuple(  # rebind-ok: record successful reservation scopes

@@ -153,11 +153,13 @@ model LiteLLM_OrganizationTable {
     spend      Float    @default(0.0)
     model_spend      Json @default("{}")
     object_permission_id String?
+    tier_id String?
     created_at    DateTime               @default(now()) @map("created_at")
     created_by String
     updated_at    DateTime               @default(now()) @updatedAt @map("updated_at")
     updated_by String
     litellm_budget_table LiteLLM_BudgetTable?   @relation(fields: [budget_id], references: [budget_id])
+    rate_limit_tier LiteLLM_RateLimitTierTable? @relation(fields: [tier_id], references: [tier_id])
     teams LiteLLM_TeamTable[] 
     users LiteLLM_UserTable[]
     keys LiteLLM_VerificationToken[]
@@ -2130,6 +2132,20 @@ model LiteLLM_AccountingDelivery {
 
   @@id([event_id, target, version])
   @@index([target, state, next_attempt_at])
+}
+
+// Rate-limit tier: per-model RPM / input-token / output-token limits shared by every org assigned to it
+model LiteLLM_RateLimitTierTable {
+  tier_id String @id
+  tier_alias String?
+  description String?
+  model_limits Json @default("{}")
+  default_limits Json?
+  created_at    DateTime               @default(now()) @map("created_at")
+  created_by String
+  updated_at    DateTime               @default(now()) @updatedAt @map("updated_at")
+  updated_by String
+  organizations LiteLLM_OrganizationTable[]
 }
 
 model LiteLLM_SubscriptionAccountTable {

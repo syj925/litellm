@@ -671,6 +671,14 @@ class LiteLLMRoutes(enum.Enum):
             "/subscription_accounts/new",
             "/subscription_accounts/update",
             "/subscription_accounts/delete",
+            # rate-limit tiers; writes are proxy-admin-gated, usage reads check org access in the handler
+            "/rate_limit_tier/list",
+            "/rate_limit_tier/info",
+            "/rate_limit_tier/new",
+            "/rate_limit_tier/update",
+            "/rate_limit_tier/delete",
+            "/rate_limit_tier/assign",
+            "/rate_limit_tier/organization_usage",
             # model
             "/model/new",
             "/model/update",

@@ -14020,6 +14020,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rate_limit_tier/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign Rate Limit Tier
+         * @description Put an organization on a tier, or take it off its tier with `tier_id: null`.
+         */
+        post: operations["assign_rate_limit_tier_rate_limit_tier_assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Rate Limit Tier
+         * @description Delete a tier. Organizations on it are left without a tier, so no tier limits apply to them.
+         */
+        post: operations["delete_rate_limit_tier_rate_limit_tier_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rate Limit Tier Info
+         * @description Get one rate-limit tier.
+         */
+        get: operations["rate_limit_tier_info_rate_limit_tier_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rate Limit Tiers
+         * @description List every rate-limit tier.
+         */
+        get: operations["list_rate_limit_tiers_rate_limit_tier_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Rate Limit Tier
+         * @description Create a rate-limit tier with per-model `rpm`, `itpm` (input tokens per minute, cache reads excluded) and
+         *     `otpm` (output tokens per minute) limits. `default_limits` apply to models the tier does not list.
+         */
+        post: operations["new_rate_limit_tier_rate_limit_tier_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/organization_usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organization Tier Usage
+         * @description An organization's tier limits per model, with the peak utilization of each limit over the last 24 hours.
+         */
+        get: operations["organization_tier_usage_rate_limit_tier_organization_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Rate Limit Tier
+         * @description Change a tier. Only the fields named in the request are written; `model_limits` replaces the whole map.
+         *     Every organization on the tier gets the new limits on its next request.
+         */
+        post: operations["update_rate_limit_tier_rate_limit_tier_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realtime": {
         parameters: {
             query?: never;
@@ -26531,6 +26673,13 @@ export interface components {
              */
             type: "apply_patch";
         };
+        /** AssignRateLimitTierRequest */
+        AssignRateLimitTierRequest: {
+            /** Organization Id */
+            organization_id: string;
+            /** Tier Id */
+            tier_id: string | null;
+        };
         /**
          * AttachmentImpactResponse
          * @description Response for estimating the impact of a policy attachment.
@@ -31948,6 +32097,11 @@ export interface components {
             /** Project Ids */
             project_ids: string[];
         };
+        /** DeleteRateLimitTierRequest */
+        DeleteRateLimitTierRequest: {
+            /** Tier Id */
+            tier_id: string;
+        };
         /**
          * DeleteResponseResult
          * @description Result of a delete response request
@@ -35352,6 +35506,8 @@ export interface components {
              * @default []
              */
             teams: components["schemas"]["LiteLLM_TeamTable"][];
+            /** Tier Id */
+            tier_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -36044,6 +36200,37 @@ export interface components {
             updated_at?: string | null;
             /** Updated By */
             updated_by?: string | null;
+        };
+        /** LiteLLM_RateLimitTierTable */
+        LiteLLM_RateLimitTierTable: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            default_limits?: components["schemas"]["TierModelLimit"] | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Model Limits
+             * @default {}
+             */
+            model_limits: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            };
+            /** Tier Alias */
+            tier_alias?: string | null;
+            /** Tier Id */
+            tier_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
         };
         /** LiteLLM_SpendLogs */
         LiteLLM_SpendLogs: {
@@ -38930,6 +39117,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ModelTierUsage */
+        ModelTierUsage: {
+            /** Metrics */
+            metrics: components["schemas"]["TierMetricUsage"][];
+            /** Model */
+            model: string;
+            /** Uses Default Limits */
+            uses_default_limits: boolean;
+        };
         /** ModelTopKeysResponse */
         ModelTopKeysResponse: {
             /** Api Keys */
@@ -39366,6 +39562,8 @@ export interface components {
              * @default 0
              */
             spend: number;
+            /** Tier Id */
+            tier_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -39517,6 +39715,20 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by?: string | null;
+        };
+        /** NewRateLimitTierRequest */
+        NewRateLimitTierRequest: {
+            default_limits?: components["schemas"]["TierModelLimit"] | null;
+            /** Description */
+            description?: string | null;
+            /** Model Limits */
+            model_limits?: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            };
+            /** Tier Alias */
+            tier_alias?: string | null;
+            /** Tier Id */
+            tier_id: string;
         };
         /** NewTeamRequest */
         NewTeamRequest: {
@@ -40336,6 +40548,14 @@ export interface components {
         OrganizationRequest: {
             /** Organizations */
             organizations: string[];
+        };
+        /** OrganizationTierUsageResponse */
+        OrganizationTierUsageResponse: {
+            /** Models */
+            models: components["schemas"]["ModelTierUsage"][];
+            /** Organization Id */
+            organization_id: string;
+            tier: components["schemas"]["LiteLLM_RateLimitTierTable"] | null;
         };
         /**
          * OrganizationUpdateRequestV2
@@ -47506,6 +47726,29 @@ export interface components {
             /** Tier */
             tier: number;
         };
+        /** TierMetricUsage */
+        TierMetricUsage: {
+            /** Limit */
+            limit: number;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "rpm" | "itpm" | "otpm";
+            /** Peak Used */
+            peak_used: number;
+            /** Peak Utilization Bps */
+            peak_utilization_bps: number;
+        };
+        /** TierModelLimit */
+        TierModelLimit: {
+            /** Itpm */
+            itpm?: number | null;
+            /** Otpm */
+            otpm?: number | null;
+            /** Rpm */
+            rpm?: number | null;
+        };
         /**
          * TokenCountDetailsResponse
          * @description Response structure for token count details with modality breakdown.
@@ -49011,6 +49254,20 @@ export interface components {
              * @description List of model group names to make public
              */
             model_groups: string[];
+        };
+        /** UpdateRateLimitTierRequest */
+        UpdateRateLimitTierRequest: {
+            default_limits?: components["schemas"]["TierModelLimit"] | null;
+            /** Description */
+            description?: string | null;
+            /** Model Limits */
+            model_limits?: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            } | null;
+            /** Tier Alias */
+            tier_alias?: string | null;
+            /** Tier Id */
+            tier_id: string;
         };
         /**
          * UpdateRouterConfig
@@ -70738,6 +70995,220 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    assign_rate_limit_tier_rate_limit_tier_assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRateLimitTierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignRateLimitTierRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_rate_limit_tier_rate_limit_tier_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteRateLimitTierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_RateLimitTierTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rate_limit_tier_info_rate_limit_tier_info_get: {
+        parameters: {
+            query: {
+                tier_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_RateLimitTierTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rate_limit_tiers_rate_limit_tier_list_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_RateLimitTierTable"][];
+                };
+            };
+        };
+    };
+    new_rate_limit_tier_rate_limit_tier_new_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRateLimitTierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_RateLimitTierTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organization_tier_usage_rate_limit_tier_organization_usage_get: {
+        parameters: {
+            query: {
+                organization_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTierUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_rate_limit_tier_rate_limit_tier_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRateLimitTierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_RateLimitTierTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

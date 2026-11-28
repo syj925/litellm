@@ -770,6 +770,9 @@ from litellm.proxy.management_endpoints.password_endpoints import (
 from litellm.proxy.management_endpoints.prompt_caching_requests import (
     router as prompt_caching_requests_router,
 )
+from litellm.proxy.management_endpoints.rate_limit_tier_endpoints import (
+    router as rate_limit_tier_router,
+)
 from litellm.proxy.management_endpoints.request_error_endpoints import (
     router as request_error_router,
 )
@@ -21800,6 +21803,7 @@ app.include_router(lens_router)
 app.include_router(plugin_router)
 app.include_router(cost_tracking_settings_router)
 app.include_router(subscription_accounts_router)
+app.include_router(rate_limit_tier_router)
 app.include_router(prompt_caching_requests_router)
 app.include_router(router_settings_router)
 app.include_router(fallback_management_router)
