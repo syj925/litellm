@@ -427,6 +427,7 @@ export interface LiteLLMWellKnownUiConfig {
   admin_ui_disabled: boolean;
   sso_configured: boolean;
   hide_default_credentials_hint?: boolean;
+  self_signup_enabled?: boolean;
   is_control_plane?: boolean;
   workers?: WorkerInfo[];
   mcp_stdio_enabled?: boolean;

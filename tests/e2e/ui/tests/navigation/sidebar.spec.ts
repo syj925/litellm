@@ -20,7 +20,7 @@ const sidebarButtons = {
     "Models + Endpoints",
     "Usage",
     "Teams",
-    "Internal Users",
+    "Users",
     "AI Hub",
     "Response Cache",
   ],

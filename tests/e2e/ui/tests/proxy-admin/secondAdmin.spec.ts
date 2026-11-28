@@ -21,8 +21,8 @@ test.describe("Second proxy admin", () => {
         await navigateToPage(adminPage, Page.Users);
         await dismissFeedbackPopup(adminPage);
 
-        await adminPage.getByRole("button", { name: "+ Invite User", exact: true }).click();
-        const dialog = adminPage.getByRole("dialog", { name: "Invite User" });
+        await adminPage.getByRole("button", { name: "+ Add User", exact: true }).click();
+        const dialog = adminPage.getByRole("dialog", { name: "Add User" });
         await expect(dialog).toBeVisible({ timeout: 5_000 });
 
         await dialog.getByLabel("User Email").fill(email);
@@ -33,7 +33,7 @@ test.describe("Second proxy admin", () => {
         const createdResponse = adminPage.waitForResponse(
           (res) => res.url().includes("/user/new") && res.request().method() === "POST",
         );
-        await dialog.getByRole("button", { name: "Invite User" }).click();
+        await dialog.getByRole("button", { name: "Add User" }).click();
         const createdBody = await (await createdResponse).json();
         const createdUserId = (createdBody.data?.user_id ?? createdBody.user_id) as string;
         expect(createdUserId, "created user id from /user/new").toBeTruthy();
@@ -50,7 +50,7 @@ test.describe("Second proxy admin", () => {
       await setInvitedUserPassword(request, userId, password);
 
       await page.goto("/ui/login");
-      await page.getByPlaceholder("Enter your username").fill(email);
+      await page.getByPlaceholder("Enter your email").fill(email);
       await page.getByPlaceholder("Enter your password").fill(password);
       await page.getByRole("button", { name: "Login", exact: true }).click();
       await expectUnrestrictedDashboard(page);

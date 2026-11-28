@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   all_admin_roles,
+  customerRoleLabel,
   effectiveSessionRole,
   hasProxyWideSpendView,
   isAdminRole,
@@ -247,6 +248,21 @@ describe("roles", () => {
       // Admin Viewer is added on top — the new set must be larger than
       // the write-only set, otherwise the constant has no purpose.
       expect(rolesAllowedToViewWriteScopedPages.length).toBeGreaterThan(rolesWithWriteAccess.length);
+    });
+  });
+
+  describe("customerRoleLabel", () => {
+    it.each([
+      [true, false, "Organization admin"],
+      [true, true, "Organization admin"],
+      [false, false, "Member"],
+      [false, true, "Viewer"],
+    ])("labels isOrgAdmin=%s isViewOnly=%s as %s", (isOrgAdmin, isViewOnly, label) => {
+      expect(customerRoleLabel(isOrgAdmin, isViewOnly)).toBe(label);
+    });
+
+    it("keeps write access for the session role a self-signup account carries", () => {
+      expect(rolesWithWriteAccess).toContain(effectiveSessionRole("internal_user"));
     });
   });
 

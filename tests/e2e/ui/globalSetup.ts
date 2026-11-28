@@ -65,7 +65,7 @@ async function globalSetup() {
         await setInvitedUserPassword(api, userId, password);
       }
       await page.goto(`${UI_BASE_URL}${rootPath}/ui/login`);
-      await page.getByPlaceholder("Enter your username").fill(email);
+      await page.getByPlaceholder("Enter your email").fill(email);
       await page.getByPlaceholder("Enter your password").fill(password);
       await page.getByRole("button", { name: "Login", exact: true }).click();
       await page.waitForURL((url) => url.pathname.startsWith(`${rootPath}/ui`) && !url.pathname.includes("/login"), {

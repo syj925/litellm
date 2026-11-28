@@ -363,7 +363,7 @@ const menuGroups: MenuGroup[] = [
         icon: <Folder {...ICON} />,
         roles: [...projectReaderRoles],
       },
-      { key: "users", page: "users", label: "Internal Users", icon: <User {...ICON} />, roles: all_admin_roles },
+      { key: "users", page: "users", label: "Users", icon: <User {...ICON} />, roles: all_admin_roles },
       {
         key: "organizations",
         page: "organizations",

@@ -6,7 +6,9 @@ import SidebarAccountMenu from "./SidebarAccountMenu";
 interface AuthMock {
   userId: string | null;
   userEmail: string | null;
+  userRole: string;
   userRoleLabel: string;
+  isViewOnly?: boolean;
   premiumUser: boolean;
   accessToken: string;
   loginMethod?: string | null;
@@ -15,6 +17,7 @@ interface AuthMock {
 let mockUseAuthorizedImpl: () => AuthMock = () => ({
   userId: "test-user-id",
   userEmail: "test@example.com",
+  userRole: "Admin",
   userRoleLabel: "Admin",
   premiumUser: false,
   accessToken: "test-token",
@@ -38,6 +41,12 @@ let mockGetLocalStorageItemImpl = (key: string): string | null => {
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => mockUseAuthorizedImpl(),
+}));
+
+let mockIsOrgAdmin = false;
+
+vi.mock("@/app/(dashboard)/hooks/useIsOrgAdmin", () => ({
+  default: () => mockIsOrgAdmin,
 }));
 
 vi.mock("@/app/(dashboard)/hooks/useDisableShowPrompts", () => ({
@@ -81,10 +90,12 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
     });
+    mockIsOrgAdmin = false;
     mockUseDisableShowPromptsImpl = () => false;
     mockUseDisableBouncingIconImpl = () => false;
     mockHealthDataImpl = () => ({ litellm_version: "1.99.0" });
@@ -120,6 +131,57 @@ describe("SidebarAccountMenu", () => {
     expect(screen.getAllByText("Admin").length).toBeGreaterThan(0);
   });
 
+  it("labels a customer org admin as Organization admin, never Internal User", async () => {
+    const user = userEvent.setup();
+    mockIsOrgAdmin = true;
+    mockUseAuthorizedImpl = () => ({
+      userId: "customer-id",
+      userEmail: "owner@example.com",
+      userRole: "Internal User",
+      userRoleLabel: "Internal User",
+      isViewOnly: false,
+      premiumUser: false,
+      accessToken: "test-token",
+    });
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getAllByText("Organization admin").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Internal User")).not.toBeInTheDocument();
+    expect(getAccountTrigger()).not.toHaveAccessibleName(/Internal User/);
+  });
+
+  it("labels a customer without org admin rights by view access", async () => {
+    const user = userEvent.setup();
+    mockUseAuthorizedImpl = () => ({
+      userId: "viewer-id",
+      userEmail: "viewer@example.com",
+      userRole: "Internal Viewer",
+      userRoleLabel: "Internal Viewer",
+      isViewOnly: true,
+      premiumUser: false,
+      accessToken: "test-token",
+    });
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getAllByText("Viewer").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Internal Viewer")).not.toBeInTheDocument();
+  });
+
+  it("keeps the admin label for an admin who also administers an organization", async () => {
+    const user = userEvent.setup();
+    mockIsOrgAdmin = true;
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getAllByText("Admin").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Organization admin")).not.toBeInTheDocument();
+  });
+
   it("should display Standard tier for non-premium users", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
@@ -134,6 +196,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: true,
       accessToken: "test-token",
@@ -212,6 +275,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
@@ -231,6 +295,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
@@ -316,6 +381,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "default_user_id",
       userEmail: null,
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
@@ -329,6 +395,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: null,
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",

@@ -66,31 +66,31 @@ describe("CreateUserButton", () => {
       expect(screen.getByRole("button", { name: /create user/i })).toBeInTheDocument();
     });
 
-    it("should render the invite user button when not embedded", async () => {
+    it("should render the add user button when not embedded", async () => {
       renderWithProviders(<CreateUserButton {...defaultProps} />);
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
     });
 
     it("should not render the bulk invite button", async () => {
       renderWithProviders(<CreateUserButton {...defaultProps} />);
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
       expect(screen.queryByRole("button", { name: /bulk invite users/i })).not.toBeInTheDocument();
     });
 
-    it("should open the invite modal when invite user button is clicked", async () => {
+    it("should open the add user modal when the add user button is clicked", async () => {
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
       renderWithProviders(<CreateUserButton {...defaultProps} />);
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       expect(dialog).toBeInTheDocument();
-      expect(within(dialog).getByRole("button", { name: /invite user/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: /add user/i })).toBeInTheDocument();
     });
 
     it("should display email invitations info message in embedded mode", () => {
@@ -114,12 +114,12 @@ describe("CreateUserButton", () => {
       renderWithProviders(<CreateUserButton {...defaultProps} />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
-      expect(screen.getByRole("dialog", { name: /invite user/i })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
+      expect(screen.getByRole("dialog", { name: /add user/i })).toBeInTheDocument();
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.click(within(dialog).getByRole("button", { name: /close/i }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
@@ -249,15 +249,15 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "standalone@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockToast.success).toHaveBeenCalledWith("API user Created");
@@ -278,15 +278,15 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "sso@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockInvitationCreateCall).toHaveBeenCalledWith("token", "sso-user");
@@ -302,11 +302,11 @@ describe("CreateUserButton", () => {
     renderWithProviders(<CreateUserButton {...defaultProps} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
     });
-    await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+    await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-    const dialog = screen.getByRole("dialog", { name: /invite user/i });
+    const dialog = screen.getByRole("dialog", { name: /add user/i });
 
     expectControlBesideLabel(within(dialog).getByRole("checkbox"));
   });
@@ -332,11 +332,11 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "org@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
@@ -346,7 +346,7 @@ describe("CreateUserButton", () => {
       await user.click(orgSelect);
       await user.click(screen.getByText("My Org (org-1)"));
 
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalledWith(
@@ -379,15 +379,15 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "nomemberadd@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalled();
@@ -468,15 +468,15 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "standalone-default@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalledWith(
@@ -503,16 +503,16 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       await user.type(within(dialog).getByLabelText(/user email/i), "standalone-off@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
       await user.click(within(dialog).getByRole("checkbox", { name: /send invitation email/i }));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalledWith(
@@ -533,11 +533,11 @@ describe("CreateUserButton", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
 
-      const dialog = screen.getByRole("dialog", { name: /invite user/i });
+      const dialog = screen.getByRole("dialog", { name: /add user/i });
       expect(within(dialog).getByRole("checkbox", { name: /send invitation email/i })).toBeChecked();
     });
   });
@@ -548,9 +548,9 @@ describe("CreateUserButton", () => {
     };
 
     const openStandaloneModal = async (user: ReturnType<typeof userEvent.setup>) => {
-      expect(await screen.findByRole("button", { name: /\+ invite user/i })).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: /\+ invite user/i }));
-      return screen.getByRole("dialog", { name: /invite user/i });
+      expect(await screen.findByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /\+ add user/i }));
+      return screen.getByRole("dialog", { name: /add user/i });
     };
 
     const submittedPayload = () => mockUserCreateCall.mock.calls[0][2];
@@ -566,7 +566,7 @@ describe("CreateUserButton", () => {
       await user.type(within(dialog).getByLabelText(/user email/i), "parity@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("User"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalled();
@@ -666,7 +666,7 @@ describe("CreateUserButton", () => {
       await user.click(screen.getByText("User"));
       await user.click(within(dialog).getByRole("combobox", { name: /organization/i }));
       await user.click(screen.getByText("My Org (org-1)"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalled();
@@ -712,7 +712,7 @@ describe("CreateUserButton", () => {
       await user.type(within(dialog).getByLabelText(/user email/i), "standalone-admin@example.com");
       await user.click(within(dialog).getByRole("combobox", { name: /global proxy role/i }));
       await user.click(screen.getByText("Admin"));
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalled();
@@ -745,7 +745,7 @@ describe("CreateUserButton", () => {
       await user.click(await screen.findByText("All Proxy Models"));
       await user.click(within(dialog).getByText("Personal Key Creation"));
 
-      await user.click(within(dialog).getByRole("button", { name: /invite user/i }));
+      await user.click(within(dialog).getByRole("button", { name: /add user/i }));
 
       await waitFor(() => {
         expect(mockUserCreateCall).toHaveBeenCalled();

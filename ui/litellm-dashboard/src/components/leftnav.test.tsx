@@ -278,7 +278,7 @@ describe("Sidebar (leftnav)", () => {
       "Logs",
       "Guardrails Monitor",
       "Teams",
-      "Internal Users",
+      "Users",
       "Organizations",
       "Access Groups",
       "Budgets",

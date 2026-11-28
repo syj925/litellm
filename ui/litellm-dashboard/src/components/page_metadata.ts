@@ -25,7 +25,7 @@ export const pageDescriptions: Record<string, string> = {
   logs: "Access request and response logs",
   lens: "Review agent activity and investigate patterns with supporting evidence",
   "guardrails-monitor": "Monitor guardrail performance and view logs",
-  users: "Manage internal user accounts and permissions",
+  users: "Manage user accounts and permissions",
   teams: "Create and manage teams for access control",
   organizations: "Manage organizations and their members",
   projects: "Manage projects within teams",

@@ -10885,6 +10885,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/onboarding/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Onboarding Signup */
+        post: operations["onboarding_signup_onboarding_signup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openai/deployments/{model}/chat/completions": {
         parameters: {
             query?: never;
@@ -30717,6 +30734,11 @@ export interface components {
              * @description Lets a non-admin change max_budget or budget_limits on a key they created and still own via /key/update. 'disabled' (default) requires an admin for any budget change. 'lower_only' lets the owner add or lower limits. 'ceiling' also lets the owner raise or remove limits when they could create that key with the new budget via /key/generate.
              */
             self_serve_budget_policy?: ("disabled" | "lower_only" | "ceiling") | null;
+            /**
+             * Self Signup
+             * @description Public self sign-up for the Admin UI. Off unless `enabled: true` is set together with `tier_id`, a non-empty `models` list and `max_budget`, none of which have defaults. Each sign-up creates a personal organization on that tier, with those models and that budget, and an account that is its org admin. New free spend is bounded by `max_signups_per_hour` (default 30) times `max_budget` dollars per hour. Sign-up also needs `trusted_proxy_ranges`, HTTPS unless `allow_insecure_http: true`, no SSO and a database. Other keys: `budget_duration`, `max_attempts_per_source_per_hour` (default 5), `max_members_per_org` (default 10), `max_invites_per_org_per_hour` (default 20). Set `LITELLM_DISABLE_SELF_SIGNUP=true` to close it without a config change.
+             */
+            self_signup?: (components["schemas"]["SelfSignupOff"] | components["schemas"]["SelfSignupOn"]) | null;
             /** @description Daily check of the spend LiteLLM captured against the provider's own bill (OpenAI via OPENAI_ADMIN_KEY). Publishes litellm_spend_capture_rate per provider and alerts when the ratio over the lookback window falls under the threshold (default 0.9). Off unless set. */
             spend_capture_rate_check?: components["schemas"]["SpendCaptureRateCheckSettings"] | null;
             /** @description Which keys of LiteLLM_SpendLogs.metadata are written to the database. Set exactly one of 'include' (write only these keys) or 'exclude' (drop these keys). 'status' and 'cold_storage_object_key' are always written. Daily spend tables, budgets and logging callbacks still see every key. Unset writes every key */
@@ -45831,6 +45853,55 @@ export interface components {
             /** Timeout */
             timeout?: number | null;
         };
+        /** SelfSignupOff */
+        SelfSignupOff: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            enabled: "False";
+        };
+        /** SelfSignupOn */
+        SelfSignupOn: {
+            /**
+             * Allow Insecure Http
+             * @default false
+             */
+            allow_insecure_http: boolean;
+            /** Budget Duration */
+            budget_duration?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            enabled: "True";
+            /**
+             * Max Attempts Per Source Per Hour
+             * @default 5
+             */
+            max_attempts_per_source_per_hour: number;
+            /** Max Budget */
+            max_budget: number;
+            /**
+             * Max Invites Per Org Per Hour
+             * @default 20
+             */
+            max_invites_per_org_per_hour: number;
+            /**
+             * Max Members Per Org
+             * @default 10
+             */
+            max_members_per_org: number;
+            /**
+             * Max Signups Per Hour
+             * @default 30
+             */
+            max_signups_per_hour: number;
+            /** Models */
+            models: string[];
+            /** Tier Id */
+            tier_id: string;
+        };
         /** ServiceConnection */
         ServiceConnection: {
             /**
@@ -48853,6 +48924,11 @@ export interface components {
             mcp_stdio_enabled: boolean;
             /** Proxy Base Url */
             proxy_base_url: string | null;
+            /**
+             * Self Signup Enabled
+             * @default false
+             */
+            self_signup_enabled: boolean;
             /** Server Root Path */
             server_root_path: string;
             /** Sso Configured */
@@ -67257,6 +67333,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    onboarding_signup_onboarding_signup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "you@example.com",
+                 *       "password": "<password>"
+                 *     }
+                 */
+                "application/json": {
+                    /**
+                     * Email
+                     * Format: email
+                     */
+                    email: string;
+                    /** Password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

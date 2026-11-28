@@ -131,7 +131,7 @@ export const MIGRATED_E2E_PAGES: Readonly<Record<string, MigratedPage>> = {
     group: "Settings",
     content: { role: "heading", name: "Routing Settings" },
   },
-  users: { segment: "users", linkName: "Internal Users", content: { role: "tab", name: "Users" } },
+  users: { segment: "users", linkName: "Users", content: { role: "tab", name: "Users" } },
   teams: { segment: "teams", linkName: "Teams", content: { role: "heading", name: "Teams" } },
   organizations: {
     segment: "organizations",

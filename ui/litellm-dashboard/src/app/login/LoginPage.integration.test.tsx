@@ -99,7 +99,7 @@ describe("LoginPage submit payload", () => {
     renderLoginPage();
     await screen.findByRole("heading", { name: "Login" });
 
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
     await user.click(screen.getByRole("button", { name: "Login" }));
 
@@ -113,7 +113,7 @@ describe("LoginPage submit payload", () => {
     renderLoginPage();
     await screen.findByRole("heading", { name: "Login" });
 
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     await user.type(screen.getByLabelText("Password"), "sk-9876{Enter}");
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
@@ -127,7 +127,7 @@ describe("LoginPage submit payload", () => {
 
     await user.click(screen.getByRole("button", { name: "Login" }));
 
-    expect(await screen.findByText("Please enter your username")).toBeInTheDocument();
+    expect(await screen.findByText("Please enter your email")).toBeInTheDocument();
     expect(screen.getByText("Please enter your password")).toBeInTheDocument();
     expect(mockMutate).not.toHaveBeenCalled();
   });
@@ -154,7 +154,7 @@ describe("LoginPage submit payload", () => {
 
     await user.click(screen.getAllByRole("combobox")[0]);
     await user.click(await screen.findByText("Worker B"));
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
     await user.click(screen.getByRole("button", { name: "Login" }));
 
@@ -181,7 +181,7 @@ describe("LoginPage submit payload", () => {
     renderLoginPage();
     await screen.findByRole("heading", { name: "Login" });
 
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
     await user.click(screen.getByRole("button", { name: "Login" }));
 

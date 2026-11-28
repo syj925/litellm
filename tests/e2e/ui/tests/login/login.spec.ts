@@ -4,7 +4,7 @@ import { Role } from "../../fixtures/roles";
 
 test("user can log in", async ({ page }) => {
   await page.goto("/ui/login");
-  await page.getByPlaceholder("Enter your username").fill(users[Role.ProxyAdmin].email);
+  await page.getByPlaceholder("Enter your email").fill(users[Role.ProxyAdmin].email);
   await page.getByPlaceholder("Enter your password").fill(users[Role.ProxyAdmin].password);
   const loginButton = page.getByRole("button", { name: "Login", exact: true });
   await expect(loginButton).toBeEnabled();

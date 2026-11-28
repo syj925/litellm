@@ -15,7 +15,7 @@ test.describe("Internal User with no team memberships", () => {
   test("Create Key team dropdown is empty when the user belongs to no teams", async ({ page }) => {
     // Log in via the form as the no-team seeded user.
     await page.goto("/ui/login");
-    await page.getByPlaceholder("Enter your username").fill("noteam@test.local");
+    await page.getByPlaceholder("Enter your email").fill("noteam@test.local");
     await page.getByPlaceholder("Enter your password").fill(E2E_SEEDED_USER_PASSWORD);
     await page.getByRole("button", { name: "Login", exact: true }).click();
     await expect(page.getByRole("complementary").getByText("Virtual Keys")).toBeVisible({ timeout: 30_000 });

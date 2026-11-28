@@ -11,7 +11,7 @@ export const menuLabelToPage: Record<string, Page> = {
   "Models + Endpoints": Page.Models,
   Usage: Page.NewUsage,
   Teams: Page.Teams,
-  "Internal Users": Page.Users,
+  Users: Page.Users,
   "Internal User": Page.Users, // Legacy label support
   Organizations: Page.Organizations,
   "API Reference": Page.ApiRef,

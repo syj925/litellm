@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LoginPage from "./LoginPage";
@@ -262,7 +262,7 @@ describe("LoginPage", () => {
     expect(screen.getByRole("button", { name: "Login with SSO" })).toBeInTheDocument();
   });
 
-  it("should show disabled Login with SSO button with popover when sso_configured is false", async () => {
+  it("hides the SSO button when SSO isn't configured", async () => {
     (useUIConfig as ReturnType<typeof vi.fn>).mockReturnValue({
       data: {
         auto_redirect_to_sso: false,
@@ -273,7 +273,6 @@ describe("LoginPage", () => {
       isLoading: false,
     });
     (getCookieFromDocument as ReturnType<typeof vi.fn>).mockReturnValue(null);
-    (isJwtExpired as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
     const queryClient = createQueryClient();
     render(
@@ -282,13 +281,70 @@ describe("LoginPage", () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("heading", { name: "Login" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Login with SSO" })).not.toBeInTheDocument();
+  });
 
-    const ssoButton = screen.getByRole("button", { name: "Login with SSO" });
-    expect(ssoButton).toBeInTheDocument();
-    expect(ssoButton).toBeDisabled();
+  it.each([true, false])("speaks to the account holder, not an admin, when self sign-up is %s", async (enabled) => {
+    (useUIConfig as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: {
+        auto_redirect_to_sso: false,
+        server_root_path: "/",
+        proxy_base_url: null,
+        sso_configured: false,
+        hide_default_credentials_hint: true,
+        self_signup_enabled: enabled,
+      },
+      isLoading: false,
+    });
+    (getCookieFromDocument as ReturnType<typeof vi.fn>).mockReturnValue(null);
+
+    const queryClient = createQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LoginPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Sign in to your account.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.queryByText(/admin ui/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/master.?key/i)).not.toBeInTheDocument();
+  });
+
+  it("links to sign-up only when self sign-up is enabled", async () => {
+    const configWith = (selfSignupEnabled: boolean) => ({
+      data: {
+        auto_redirect_to_sso: false,
+        server_root_path: "/",
+        proxy_base_url: null,
+        sso_configured: false,
+        self_signup_enabled: selfSignupEnabled,
+      },
+      isLoading: false,
+    });
+    (getCookieFromDocument as ReturnType<typeof vi.fn>).mockReturnValue(null);
+    (useUIConfig as ReturnType<typeof vi.fn>).mockReturnValue(configWith(false));
+
+    const queryClient = createQueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <LoginPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Login" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create one" })).not.toBeInTheDocument();
+
+    (useUIConfig as ReturnType<typeof vi.fn>).mockReturnValue(configWith(true));
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <LoginPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("link", { name: "Create one" })).toHaveAttribute("href", "/ui/signup/");
+    expect(screen.getByText(/Don't have an account\?/)).toBeInTheDocument();
   });
 
   describe("URL ?token= legacy path is rejected (security regression test)", () => {

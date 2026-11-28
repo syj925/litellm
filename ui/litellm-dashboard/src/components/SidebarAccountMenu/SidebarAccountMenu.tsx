@@ -1,4 +1,5 @@
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
+import useIsOrgAdmin from "@/app/(dashboard)/hooks/useIsOrgAdmin";
 import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails";
 import { useDisableBlogPosts } from "@/app/(dashboard)/hooks/useDisableBlogPosts";
 import { useDisableBouncingIcon } from "@/app/(dashboard)/hooks/useDisableBouncingIcon";
@@ -17,7 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cva.config";
 import { uiHref } from "@/utils/uiHref";
-import { isProxyAdminRole } from "@/utils/roles";
+import { customerRoleLabel, isAdminRole, isProxyAdminRole } from "@/utils/roles";
 import { ChevronsUpDown, Crown, IdCard, KeyRound, LogOut, Mail, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React from "react";
@@ -80,6 +81,11 @@ const MonoValue: React.FC<{ value: string | null; copyLabel: string }> = ({ valu
   </span>
 );
 
+const useAccountRoleLabel = (sessionRole: string, adminRoleLabel: string, isViewOnly: boolean): string => {
+  const isOrgAdmin = useIsOrgAdmin();
+  return isAdminRole(sessionRole) ? adminRoleLabel : customerRoleLabel(isOrgAdmin, isViewOnly);
+};
+
 interface SidebarAccountMenuProps {
   onLogout: () => void;
   collapsed?: boolean;
@@ -90,12 +96,13 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
     userId,
     userEmail,
     userRole: role,
-    userRoleLabel: userRole,
+    userRoleLabel,
     isViewOnly,
     premiumUser,
     accessToken,
     loginMethod,
   } = useAuthorized();
+  const userRole = useAccountRoleLabel(role, userRoleLabel, isViewOnly);
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const { data: healthData } = useHealthReadinessDetails(accessToken);

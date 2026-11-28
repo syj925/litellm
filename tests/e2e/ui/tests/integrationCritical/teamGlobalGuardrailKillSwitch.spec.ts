@@ -23,7 +23,7 @@ async function createTeam(request: APIRequestContext): Promise<string> {
 
 async function loginAsAdmin(page: PlaywrightPage): Promise<void> {
   await page.goto("/ui/login");
-  await page.getByPlaceholder("Enter your username").fill("admin");
+  await page.getByPlaceholder("Enter your email").fill("admin");
   await page.getByPlaceholder("Enter your password").fill(master);
   await page.getByRole("button", { name: "Login", exact: true }).click();
   await expect(page).toHaveURL(

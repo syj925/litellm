@@ -22,7 +22,7 @@ async function signIn(browser: Browser, email: string): Promise<BrowserContext> 
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await context.newPage();
   await page.goto("/ui/login");
-  await page.getByPlaceholder("Enter your username").fill(email);
+  await page.getByPlaceholder("Enter your email").fill(email);
   await page.getByPlaceholder("Enter your password").fill(PASSWORD);
   await page.getByRole("button", { name: "Login", exact: true }).click();
   await expectUnrestrictedDashboard(page);

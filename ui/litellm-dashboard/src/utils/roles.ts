@@ -119,6 +119,15 @@ export const effectiveSessionRole = (rawUserRole?: string): string => {
 export const isViewOnlySessionRole = (rawUserRole?: string): boolean =>
   viewOnlyRawRoles.includes(rawUserRole?.toLowerCase() ?? "");
 
+export type CustomerRoleLabel = "Organization admin" | "Viewer" | "Member";
+
+export const customerRoleLabel = (isOrgAdmin: boolean, isViewOnly: boolean): CustomerRoleLabel => {
+  if (isOrgAdmin) {
+    return "Organization admin";
+  }
+  return isViewOnly ? "Viewer" : "Member";
+};
+
 // Session roles (the value `useAuthorized().userRole` supplies) that /team/list and
 // /v2/team/list already answer with a broad list: proxy-wide for admins, org-wide for
 // org admins. Sending a user_id for those narrows the response to direct memberships,

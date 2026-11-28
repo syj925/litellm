@@ -61,7 +61,7 @@ export async function expectUnrestrictedDashboard(page: Page): Promise<void> {
 
 export async function logInThroughLoginPage(page: Page, email: string, password: string): Promise<void> {
   await page.goto(`${rootPath()}/ui/login`);
-  await page.getByPlaceholder("Enter your username").fill(email);
+  await page.getByPlaceholder("Enter your email").fill(email);
   await page.getByPlaceholder("Enter your password").fill(password);
   await page.getByRole("button", { name: "Login", exact: true }).click();
   await page.waitForURL((url) => url.pathname.startsWith(`${rootPath()}/ui`) && !url.pathname.includes("/login"), {

@@ -162,7 +162,7 @@ test("the Logs drawer renders the stored request without the deployment api_key"
       .toBe(true);
 
     await page.goto("/ui/login");
-    await page.getByPlaceholder("Enter your username").fill("admin");
+    await page.getByPlaceholder("Enter your email").fill("admin");
     await page.getByPlaceholder("Enter your password").fill(master);
     await page.getByRole("button", { name: "Login", exact: true }).click();
     await expect(page).toHaveURL(

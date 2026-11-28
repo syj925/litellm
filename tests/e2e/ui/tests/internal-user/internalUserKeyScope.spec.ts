@@ -92,7 +92,7 @@ test.describe("Internal User - own team key model scope", () => {
 
       try {
         await page.goto("/ui/login");
-        await page.getByPlaceholder("Enter your username").fill(email);
+        await page.getByPlaceholder("Enter your email").fill(email);
         await page
           .getByPlaceholder("Enter your password")
           .fill(MEMBER_PASSWORD);

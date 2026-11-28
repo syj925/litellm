@@ -18,6 +18,7 @@ from litellm.proxy.auth.login_throttle import declared_proxy_ranges
 from litellm.proxy.auth.login_utils import LoginResult, issue_ui_session_response, mint_password_session
 from litellm.proxy.auth.password_policy import is_password_breached, validate_password_policy
 from litellm.proxy.auth.signup_throttle import Refused, SignupThrottle, signup_counter
+from litellm.proxy.common_utils.custom_openapi_spec import inline_request_body
 from litellm.proxy.common_utils.timezone_utils import get_budget_reset_time
 from litellm.proxy.utils import hash_password
 from litellm.repositories.account_repository import (
@@ -402,7 +403,14 @@ def _parse_signup_request(body: bytes) -> SignupRequest:
         raise RequestValidationError(e.errors(include_url=False, include_input=False)) from e
 
 
-@router.post("/onboarding/signup", include_in_schema=False, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/onboarding/signup",
+    include_in_schema=False,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra={
+        "requestBody": inline_request_body(SignupRequest, {"email": "you@example.com", "password": "<password>"})
+    },
+)
 async def onboarding_signup(
     request: Request, wiring: Annotated[SignupWiring, Depends(get_signup_wiring)]
 ) -> JSONResponse:
