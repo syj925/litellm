@@ -25,3 +25,8 @@ def test_limits_are_written_as_json_without_unset_metrics() -> None:
 
     assert json.loads(str(columns["model_limits"])) == {"claude-opus": {"rpm": 50, "otpm": 8000}}
     assert json.loads(str(columns["default_limits"])) == {"itpm": 1000}
+
+
+def test_the_spend_threshold_is_written_and_can_be_cleared() -> None:
+    assert TierChanges(min_lifetime_spend=SetTo(250.0)).columns() == {"min_lifetime_spend": 250.0}
+    assert TierChanges(min_lifetime_spend=SetTo(None)).columns() == {"min_lifetime_spend": None}

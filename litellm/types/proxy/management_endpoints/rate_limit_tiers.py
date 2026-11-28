@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat
 
 from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, TierModelLimit
 from litellm.proxy.hooks.org_tier_rate_limits import TierMetric
@@ -17,6 +17,7 @@ class NewRateLimitTierRequest(BaseModel):
     description: str | None = None
     model_limits: Mapping[str, TierModelLimit] = Field(default_factory=lambda: {})
     default_limits: TierModelLimit | None = None
+    min_lifetime_spend: NonNegativeFloat | None = None
 
 
 class UpdateRateLimitTierRequest(BaseModel):
@@ -27,6 +28,7 @@ class UpdateRateLimitTierRequest(BaseModel):
     description: str | None = None
     model_limits: Mapping[str, TierModelLimit] | None = None
     default_limits: TierModelLimit | None = None
+    min_lifetime_spend: NonNegativeFloat | None = None
 
 
 class DeleteRateLimitTierRequest(BaseModel):
@@ -47,6 +49,7 @@ class TierMetricUsage(BaseModel):
 
     metric: TierMetric
     limit: int
+    tier_limit: int | None
     peak_utilization_bps: int
     peak_used: int
 
@@ -59,9 +62,42 @@ class ModelTierUsage(BaseModel):
     metrics: tuple[TierMetricUsage, ...]
 
 
+class NextTier(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    tier_id: str
+    tier_alias: str | None
+    min_lifetime_spend: float
+
+
 class OrganizationTierUsageResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     organization_id: str
     tier: LiteLLM_RateLimitTierTable | None
     models: tuple[ModelTierUsage, ...]
+    lifetime_spend: float
+    next_tier: NextTier | None
+    can_edit_limits: bool
+
+
+class SetOrganizationModelLimitsRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, protected_namespaces=())
+
+    organization_id: str
+    model: str = Field(min_length=1)
+    limits: TierModelLimit | None
+
+
+class CallerOrganization(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    organization_id: str
+    organization_alias: str | None
+    can_edit_limits: bool
+
+
+class RunTierAutoUpgradesRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    dry_run: bool = False

@@ -5,8 +5,11 @@ Canonical definition for ``litellm_organizationtable``. Re-exported from
 ``litellm.proxy._types`` for backwards compatibility.
 """
 
+from collections.abc import Mapping
+
 from litellm.models.budget import LiteLLM_BudgetTable
 from litellm.models.object_permission import LiteLLM_ObjectPermissionTable
+from litellm.models.rate_limit_tier import TierModelLimit
 from litellm.models.user import LiteLLM_UserTable
 from litellm.types.llms.base import LiteLLMPydanticObjectBase
 
@@ -28,3 +31,4 @@ class LiteLLM_OrganizationTable(LiteLLMPydanticObjectBase):
     object_permission: LiteLLM_ObjectPermissionTable | None = None
     object_permission_id: str | None = None
     tier_id: str | None = None
+    rate_limit_overrides: Mapping[str, TierModelLimit] | None = None

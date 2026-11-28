@@ -678,7 +678,7 @@ class LiteLLMRoutes(enum.Enum):
             "/rate_limit_tier/update",
             "/rate_limit_tier/delete",
             "/rate_limit_tier/assign",
-            "/rate_limit_tier/organization_usage",
+            "/rate_limit_tier/run_auto_upgrades",
             # model
             "/model/new",
             "/model/update",
@@ -844,6 +844,10 @@ class LiteLLMRoutes(enum.Enum):
     )
 
     self_managed_routes = [
+        # rate-limit tier views for an org's own members; the handlers resolve the caller's org role
+        "/rate_limit_tier/organization_usage",
+        "/rate_limit_tier/organization_limits",
+        "/rate_limit_tier/my_organizations",
         "/lens",
         "/lens/{path:path}",
         "/telemetry/ui_events",

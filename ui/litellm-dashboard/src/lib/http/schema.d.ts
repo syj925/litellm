@@ -14100,6 +14100,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rate_limit_tier/my_organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Rate Limit Organizations
+         * @description The organizations the caller belongs to, for the caller's own rate-limits page.
+         */
+        get: operations["my_rate_limit_organizations_rate_limit_tier_my_organizations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rate_limit_tier/new": {
         parameters: {
             query?: never;
@@ -14113,8 +14133,30 @@ export interface paths {
          * New Rate Limit Tier
          * @description Create a rate-limit tier with per-model `rpm`, `itpm` (input tokens per minute, cache reads excluded) and
          *     `otpm` (output tokens per minute) limits. `default_limits` apply to models the tier does not list.
+         *     With `min_lifetime_spend` set, organizations whose lifetime spend reaches it move up to this tier on their own.
          */
         post: operations["new_rate_limit_tier_rate_limit_tier_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/organization_limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Organization Model Limits
+         * @description Lower one model's limits for an organization below its tier, or clear them with `limits: null`.
+         *     Org admins can do this for their own organization; a limit above the tier's is refused.
+         */
+        post: operations["set_organization_model_limits_rate_limit_tier_organization_limits_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14130,11 +14172,33 @@ export interface paths {
         };
         /**
          * Organization Tier Usage
-         * @description An organization's tier limits per model, with the peak utilization of each limit over the last 24 hours.
+         * @description An organization's tier limits per model, with the peak utilization of each limit over the last 24 hours,
+         *     its lifetime spend, and the next tier it can reach. Any member of the organization can read it.
          */
         get: operations["organization_tier_usage_rate_limit_tier_organization_usage_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rate_limit_tier/run_auto_upgrades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Rate Limit Tier Auto Upgrades
+         * @description Move every organization whose lifetime spend reached a higher tier onto it now, instead of on the next
+         *     scheduled run. With `dry_run`, only report who would move.
+         */
+        post: operations["run_rate_limit_tier_auto_upgrades_rate_limit_tier_run_auto_upgrades_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28853,6 +28917,15 @@ export interface components {
             /** Success And Failure */
             success_and_failure: string[];
         };
+        /** CallerOrganization */
+        CallerOrganization: {
+            /** Can Edit Limits */
+            can_edit_limits: boolean;
+            /** Organization Alias */
+            organization_alias: string | null;
+            /** Organization Id */
+            organization_id: string;
+        };
         /**
          * CancelEvalResponse
          * @description Response from cancelling an evaluation
@@ -35496,6 +35569,10 @@ export interface components {
             organization_alias?: string | null;
             /** Organization Id */
             organization_id?: string | null;
+            /** Rate Limit Overrides */
+            rate_limit_overrides?: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            } | null;
             /**
              * Spend
              * @default 0
@@ -36213,6 +36290,8 @@ export interface components {
             default_limits?: components["schemas"]["TierModelLimit"] | null;
             /** Description */
             description?: string | null;
+            /** Min Lifetime Spend */
+            min_lifetime_spend?: number | null;
             /**
              * Model Limits
              * @default {}
@@ -39557,6 +39636,10 @@ export interface components {
             organization_alias?: string | null;
             /** Organization Id */
             organization_id: string;
+            /** Rate Limit Overrides */
+            rate_limit_overrides?: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            } | null;
             /**
              * Spend
              * @default 0
@@ -39721,6 +39804,8 @@ export interface components {
             default_limits?: components["schemas"]["TierModelLimit"] | null;
             /** Description */
             description?: string | null;
+            /** Min Lifetime Spend */
+            min_lifetime_spend?: number | null;
             /** Model Limits */
             model_limits?: {
                 [key: string]: components["schemas"]["TierModelLimit"];
@@ -40181,6 +40266,15 @@ export interface components {
             /** User Role */
             user_role?: ("proxy_admin" | "proxy_admin_viewer" | "internal_user" | "internal_user_viewer") | null;
         };
+        /** NextTier */
+        NextTier: {
+            /** Min Lifetime Spend */
+            min_lifetime_spend: number;
+            /** Tier Alias */
+            tier_alias: string | null;
+            /** Tier Id */
+            tier_id: string;
+        };
         /** NoulAnswer */
         NoulAnswer: {
             /** Noul */
@@ -40551,8 +40645,13 @@ export interface components {
         };
         /** OrganizationTierUsageResponse */
         OrganizationTierUsageResponse: {
+            /** Can Edit Limits */
+            can_edit_limits: boolean;
+            /** Lifetime Spend */
+            lifetime_spend: number;
             /** Models */
             models: components["schemas"]["ModelTierUsage"][];
+            next_tier: components["schemas"]["NextTier"] | null;
             /** Organization Id */
             organization_id: string;
             tier: components["schemas"]["LiteLLM_RateLimitTierTable"] | null;
@@ -45174,6 +45273,14 @@ export interface components {
             /** User */
             user?: string;
         };
+        /** RunTierAutoUpgradesRequest */
+        RunTierAutoUpgradesRequest: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+        };
         /** SCIMEnterpriseUser */
         SCIMEnterpriseUser: {
             /** Costcenter */
@@ -45774,6 +45881,14 @@ export interface components {
         SessionLogoutResponse: {
             /** Message */
             message: string;
+        };
+        /** SetOrganizationModelLimitsRequest */
+        SetOrganizationModelLimitsRequest: {
+            limits: components["schemas"]["TierModelLimit"] | null;
+            /** Model */
+            model: string;
+            /** Organization Id */
+            organization_id: string;
         };
         /**
          * ShadowEvalJobResponse
@@ -47739,6 +47854,8 @@ export interface components {
             peak_used: number;
             /** Peak Utilization Bps */
             peak_utilization_bps: number;
+            /** Tier Limit */
+            tier_limit: number | null;
         };
         /** TierModelLimit */
         TierModelLimit: {
@@ -47748,6 +47865,15 @@ export interface components {
             otpm?: number | null;
             /** Rpm */
             rpm?: number | null;
+        };
+        /** TierUpgrade */
+        TierUpgrade: {
+            /** From Tier Id */
+            from_tier_id: string | null;
+            /** Organization Id */
+            organization_id: string;
+            /** To Tier Id */
+            to_tier_id: string;
         };
         /**
          * TokenCountDetailsResponse
@@ -49260,6 +49386,8 @@ export interface components {
             default_limits?: components["schemas"]["TierModelLimit"] | null;
             /** Description */
             description?: string | null;
+            /** Min Lifetime Spend */
+            min_lifetime_spend?: number | null;
             /** Model Limits */
             model_limits?: {
                 [key: string]: components["schemas"]["TierModelLimit"];
@@ -71116,6 +71244,26 @@ export interface operations {
             };
         };
     };
+    my_rate_limit_organizations_rate_limit_tier_my_organizations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallerOrganization"][];
+                };
+            };
+        };
+    };
     new_rate_limit_tier_rate_limit_tier_new_post: {
         parameters: {
             query?: never;
@@ -71149,6 +71297,39 @@ export interface operations {
             };
         };
     };
+    set_organization_model_limits_rate_limit_tier_organization_limits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrganizationModelLimitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTierUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     organization_tier_usage_rate_limit_tier_organization_usage_get: {
         parameters: {
             query: {
@@ -71167,6 +71348,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationTierUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_rate_limit_tier_auto_upgrades_rate_limit_tier_run_auto_upgrades_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunTierAutoUpgradesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TierUpgrade"][];
                 };
             };
             /** @description Validation Error */

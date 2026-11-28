@@ -25,7 +25,7 @@ from typing import (
     Protocol,
     TypeAlias,
     TypedDict,
-    cast,
+    cast,  # noqa: TID251  # the hook body must stay the same dict object, so it cannot be validated into a copy
 )
 
 from fastapi import HTTPException
@@ -59,6 +59,7 @@ from litellm.litellm_core_utils.prompt_templates.common_utils import (
 from litellm.litellm_core_utils.ptu_pricing import is_ptu_cost_attribution_enabled
 from litellm.litellm_core_utils.token_counter import estimate_image_tokens, offload_token_count
 from litellm.llms.azure.ptu_capacity import normalized_tokens
+from litellm.models.rate_limit_tier import OrgTierLimits
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.auth.auth_utils import (
     ESTIMATED_OUTPUT_TOKENS_FIELD,
@@ -3438,6 +3439,9 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
                 )
 
         return descriptors
+
+    async def org_tier_limits(self, org_id: str) -> OrgTierLimits | None:
+        return await self._org_tier_resolver(org_id)
 
     async def create_org_tier_rate_limit_descriptors(
         self, user_api_key_dict: UserAPIKeyAuth, requested_model: str | None

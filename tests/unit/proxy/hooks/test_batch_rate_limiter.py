@@ -10,6 +10,7 @@ import json
 import time
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
+from functools import partial
 from typing import Final, Literal
 from unittest.mock import AsyncMock, MagicMock
 
@@ -22,6 +23,7 @@ from typing_extensions import ReadOnly, TypedDict
 import litellm
 from litellm import DualCache
 from litellm.constants import BATCH_TPD_WINDOW_SECONDS
+from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, OrgTierLimits, TierModelLimit
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.hooks.batch_rate_limiter import BatchFileUsage
 from litellm.proxy.hooks.parallel_request_limiter_v3 import (
@@ -720,3 +722,90 @@ async def test_managed_file_of_another_tenant_is_denied_before_it_is_read(
     assert denied.value.status_code == 403
     assert not provider_route.called
     assert not unrouted_managed_read.called
+
+
+def _tier_limiters(model_limits: dict[str, TierModelLimit]):
+    internal_usage_cache = InternalUsageCache(dual_cache=DualCache())
+    tier = LiteLLM_RateLimitTierTable(
+        tier_id="tier-batch",
+        model_limits=model_limits,
+        created_at=datetime(2026, 11, 28),
+        created_by="admin",
+        updated_at=datetime(2026, 11, 28),
+        updated_by="admin",
+    )
+
+    async def resolve(org_id: str) -> OrgTierLimits | None:
+        return OrgTierLimits(tier=tier) if org_id == "org-batch" else None
+
+    rate_limiter = PROXY_MaxParallelRequestsHandler_v3(
+        internal_usage_cache=internal_usage_cache, org_tier_resolver=resolve
+    )
+    batch_limiter = rate_limiter._get_batch_rate_limiter()
+    assert batch_limiter is not None
+    return internal_usage_cache, rate_limiter, batch_limiter
+
+
+@pytest.mark.asyncio
+async def test_a_batch_charges_each_row_models_tier_token_limits_but_not_its_per_minute_request_limit():
+    internal_usage_cache, rate_limiter, batch_limiter = _tier_limiters(
+        {"gpt-4o": TierModelLimit(rpm=1, itpm=10_000, otpm=10_000), "gpt-4o-mini": TierModelLimit(otpm=10_000)}
+    )
+
+    await batch_limiter._check_and_increment_batch_counters(
+        user_api_key_dict=UserAPIKeyAuth(api_key=hash_token("tier-batch"), org_id="org-batch"),
+        data={},
+        batch_usage=BatchFileUsage(
+            total_tokens=900,
+            output_tokens=60,
+            request_count=50,
+            per_model_usage={
+                "gpt-4o": {"total_tokens": 700, "output_tokens": 40, "request_count": 40},
+                "gpt-4o-mini": {"total_tokens": 200, "output_tokens": 20, "request_count": 10},
+            },
+        ),
+    )
+
+    tier_counter = partial(_counter, internal_usage_cache, rate_limiter)
+    assert await tier_counter("model_per_org_tier_itpm", "org-batch:gpt-4o", "tokens") == 700
+    assert await tier_counter("model_per_org_tier_otpm", "org-batch:gpt-4o", "tokens") == 40
+    assert await tier_counter("model_per_org_tier_otpm", "org-batch:gpt-4o-mini", "tokens") == 20
+    assert await tier_counter("model_per_org_tier", "org-batch:gpt-4o", "requests") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_batch_over_its_models_tier_output_limit_is_refused():
+    _, _, batch_limiter = _tier_limiters({"gpt-4o": TierModelLimit(otpm=50)})
+
+    with pytest.raises(HTTPException) as refused:
+        await batch_limiter._check_and_increment_batch_counters(
+            user_api_key_dict=UserAPIKeyAuth(api_key=hash_token("tier-batch"), org_id="org-batch"),
+            data={},
+            batch_usage=BatchFileUsage(
+                total_tokens=10,
+                output_tokens=80,
+                request_count=1,
+                per_model_usage={"gpt-4o": {"total_tokens": 10, "output_tokens": 80, "request_count": 1}},
+            ),
+        )
+
+    assert refused.value.status_code == 429
+    assert "model_per_org_tier_otpm" in str(refused.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_batch_input_file_is_read_whenever_the_org_is_on_a_tier():
+    _, _, batch_limiter = _tier_limiters({"gpt-4o": TierModelLimit(otpm=50)})
+    data = {"model": "gpt-4o", "input_file_id": "file-1"}
+
+    skip_without_tier, _ = batch_limiter._should_skip_batch_input_file_processing(
+        data=data, user_api_key_dict=UserAPIKeyAuth(api_key=hash_token("k"))
+    )
+    skip_with_tier, _ = batch_limiter._should_skip_batch_input_file_processing(
+        data=data,
+        user_api_key_dict=UserAPIKeyAuth(api_key=hash_token("k"), org_id="org-batch"),
+        has_org_tier=await batch_limiter._org_has_tier(UserAPIKeyAuth(api_key=hash_token("k"), org_id="org-batch")),
+    )
+
+    assert skip_without_tier is True
+    assert skip_with_tier is False

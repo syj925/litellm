@@ -17,9 +17,11 @@ Quick summary:
 - async_log_success_event() fires on GET /v1/batches/{id} (batch completion)
 """
 
+import asyncio
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
+from itertools import chain
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeAlias
 from urllib.parse import parse_qs, urlsplit
@@ -57,7 +59,9 @@ from litellm.proxy.hooks.batch_enqueued_tokens import (
     resolve_batch_enqueued_token_scopes,
 )
 from litellm.proxy.hooks.parallel_request_limiter_v3 import (
-    PROJECT_ITPM_DESCRIPTOR_KEY,
+    IO_TOKEN_DESCRIPTOR_KEYS,
+    ITPM_DESCRIPTOR_KEYS,
+    OTPM_DESCRIPTOR_KEYS,
     PROJECT_OTPM_DESCRIPTOR_KEY,
     ReservationAwareIncrementOperation,
     get_or_create_request_stash,
@@ -140,6 +144,24 @@ class BatchFileUsage(LiteLLMBaseModel):
     # quota for a row's actual model must be charged with that row's own
     # tokens -- see `_create_project_io_descriptors_for_models`.
     per_model_usage: dict[str, dict[str, int]] = Field(default_factory=dict)
+
+
+def _tier_io_charges(
+    descriptors: Sequence["RateLimitDescriptor"], usage: Mapping[str, int]
+) -> tuple[tuple["RateLimitDescriptor", IncrementAmounts], ...]:
+    return tuple(
+        (
+            descriptor,
+            {
+                "requests": 0,
+                "tokens": usage.get("output_tokens", 0)
+                if descriptor["key"] in OTPM_DESCRIPTOR_KEYS
+                else usage.get("total_tokens", 0),
+            },
+        )
+        for descriptor in descriptors
+        if descriptor["key"] in IO_TOKEN_DESCRIPTOR_KEYS
+    )
 
 
 class _PROXY_BatchRateLimiter(CustomLogger):
@@ -360,11 +382,40 @@ class _PROXY_BatchRateLimiter(CustomLogger):
                 )
         return extra_descriptors, extra_increments
 
+    async def _org_has_tier(self, user_api_key_dict: UserAPIKeyAuth) -> bool:
+        org_id: Final = user_api_key_dict.org_id
+        return org_id is not None and await self.parallel_request_limiter.org_tier_limits(org_id) is not None
+
+    async def _org_tier_io_charges_for_models(
+        self,
+        user_api_key_dict: UserAPIKeyAuth,
+        per_model_usage: Mapping[str, Mapping[str, int]],
+    ) -> tuple[tuple["RateLimitDescriptor", IncrementAmounts], ...]:
+        """Charge each row model's tier input/output token limits with that model's own rows.
+
+        The tier's per-minute request limit is left out on purpose: one batch file holds thousands of rows
+        the provider runs over hours, so counting them against a per-minute request limit would refuse every
+        real batch.
+        """
+        models: Final = tuple(per_model_usage.items())
+        descriptor_sets: Final = await asyncio.gather(
+            *(
+                self.parallel_request_limiter.create_org_tier_rate_limit_descriptors(user_api_key_dict, model)
+                for model, _ in models
+            )
+        )
+        return tuple(
+            chain.from_iterable(
+                _tier_io_charges(descriptors, usage) for (_, usage), descriptors in zip(models, descriptor_sets)
+            )
+        )
+
     def _should_skip_batch_input_file_processing(
         self,
         data: dict,
         user_api_key_dict: UserAPIKeyAuth,
         has_enqueued_scopes: bool = False,
+        has_org_tier: bool = False,
     ) -> tuple[bool, list["RateLimitDescriptor"] | None]:
         """
         Skip downloading batch input files when the operator disabled batch
@@ -421,6 +472,7 @@ class _PROXY_BatchRateLimiter(CustomLogger):
             not has_enqueued_scopes
             and not self._has_applicable_batch_rate_limits(descriptors)
             and not self._project_has_any_io_token_limits(user_api_key_dict)
+            and not has_org_tier
         ):
             verbose_proxy_logger.debug("Skipping batch input file processing: no rate limits configured")
             return True, None
@@ -723,15 +775,15 @@ class _PROXY_BatchRateLimiter(CustomLogger):
             # is available so the error reflects what was actually charged.
             descriptor_model: Final = (
                 descriptor.get("value", "").split(":", 1)[-1]
-                if descriptor.get("key") in (PROJECT_ITPM_DESCRIPTOR_KEY, PROJECT_OTPM_DESCRIPTOR_KEY)
+                if descriptor.get("key") in IO_TOKEN_DESCRIPTOR_KEYS
                 else None
             )
             model_usage: Final = batch_usage.per_model_usage.get(descriptor_model) if descriptor_model else None
             batch_token_count: Final = (
                 (model_usage or {}).get("output_tokens", batch_usage.output_tokens)
-                if descriptor.get("key") == PROJECT_OTPM_DESCRIPTOR_KEY
+                if descriptor.get("key") in OTPM_DESCRIPTOR_KEYS
                 else (model_usage or {}).get("total_tokens", batch_usage.total_tokens)
-                if descriptor.get("key") == PROJECT_ITPM_DESCRIPTOR_KEY
+                if descriptor.get("key") in ITPM_DESCRIPTOR_KEYS
                 else batch_usage.total_tokens
             )
             token_limit_label: Final = (
@@ -797,8 +849,12 @@ class _PROXY_BatchRateLimiter(CustomLogger):
             user_api_key_dict=user_api_key_dict,
             per_model_usage=batch_usage.per_model_usage,
         )
-        descriptors = [*descriptors, *project_io_descriptors]
-        increments = [*increments, *project_io_increments]
+        tier_charges: Final = await self._org_tier_io_charges_for_models(
+            user_api_key_dict=user_api_key_dict,
+            per_model_usage=batch_usage.per_model_usage,
+        )
+        descriptors = [*descriptors, *project_io_descriptors, *(descriptor for descriptor, _ in tier_charges)]
+        increments = [*increments, *project_io_increments, *(increment for _, increment in tier_charges)]
 
         rate_limit_response: Final = await self.parallel_request_limiter.atomic_check_and_increment_by_n(
             descriptors=descriptors,
@@ -1287,7 +1343,10 @@ class _PROXY_BatchRateLimiter(CustomLogger):
 
             enqueued_scopes: Final = resolve_batch_enqueued_token_scopes(user_api_key_dict)
             should_skip, batch_rate_limit_descriptors = self._should_skip_batch_input_file_processing(
-                data=data, user_api_key_dict=user_api_key_dict, has_enqueued_scopes=bool(enqueued_scopes)
+                data=data,
+                user_api_key_dict=user_api_key_dict,
+                has_enqueued_scopes=bool(enqueued_scopes),
+                has_org_tier=await self._org_has_tier(user_api_key_dict),
             )
             if should_skip:
                 return data

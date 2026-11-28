@@ -16,7 +16,7 @@ from pydantic import TypeAdapter
 
 from litellm._logging import verbose_proxy_logger
 from litellm.constants import DEFAULT_IN_MEMORY_TTL
-from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable
+from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, OrgTierLimits
 from litellm.repositories.rate_limit_tier_repository import RateLimitTierRepository
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ def rate_limit_tier_cache_key(tier_id: str) -> str:
 
 
 class OrgTierResolver(Protocol):
-    def __call__(self, org_id: str, /) -> Awaitable[LiteLLM_RateLimitTierTable | None]: ...
+    def __call__(self, org_id: str, /) -> Awaitable[OrgTierLimits | None]: ...
 
 
 async def get_rate_limit_tier(
@@ -69,7 +69,7 @@ async def get_rate_limit_tier(
     return tier
 
 
-async def resolve_org_tier_from_db(org_id: str) -> LiteLLM_RateLimitTierTable | None:
+async def resolve_org_tier_from_db(org_id: str) -> OrgTierLimits | None:
     from litellm.proxy.auth.auth_checks import get_org_object_for_request
     from litellm.proxy.proxy_server import prisma_client, proxy_logging_obj, user_api_key_cache
 
@@ -85,10 +85,11 @@ async def resolve_org_tier_from_db(org_id: str) -> LiteLLM_RateLimitTierTable | 
     if org is None or org.tier_id is None:
         return None
     try:
-        return await get_rate_limit_tier(org.tier_id, prisma_client, user_api_key_cache)
+        tier: Final = await get_rate_limit_tier(org.tier_id, prisma_client, user_api_key_cache)
     except Exception:  # noqa: BLE001  # a tier lookup failure must not block traffic, same as the org lookup above
         verbose_proxy_logger.debug("rate-limit tier lookup failed, continuing without tier limits", exc_info=True)
         return None
+    return None if tier is None else OrgTierLimits(tier=tier, overrides=org.rate_limit_overrides or {})
 
 
 @dataclass(frozen=True, slots=True)

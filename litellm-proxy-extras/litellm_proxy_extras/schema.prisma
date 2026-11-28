@@ -154,6 +154,7 @@ model LiteLLM_OrganizationTable {
     model_spend      Json @default("{}")
     object_permission_id String?
     tier_id String?
+    rate_limit_overrides Json?
     created_at    DateTime               @default(now()) @map("created_at")
     created_by String
     updated_at    DateTime               @default(now()) @updatedAt @map("updated_at")
@@ -2141,6 +2142,7 @@ model LiteLLM_RateLimitTierTable {
   description String?
   model_limits Json @default("{}")
   default_limits Json?
+  min_lifetime_spend Float?
   created_at    DateTime               @default(now()) @map("created_at")
   created_by String
   updated_at    DateTime               @default(now()) @updatedAt @map("updated_at")

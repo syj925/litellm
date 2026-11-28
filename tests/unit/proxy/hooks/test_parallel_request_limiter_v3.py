@@ -27,7 +27,7 @@ from litellm.constants import INTERNAL_CALL_ORIGIN_METADATA_KEY
 from litellm.integrations.custom_secret_manager import CustomSecretManager
 from litellm.litellm_core_utils import ptu_pricing
 from litellm.llms.azure.ptu_capacity import AZURE_PTU_CAPACITY
-from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, TierModelLimit
+from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, OrgTierLimits, TierModelLimit
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.common_utils.proxy_rate_limit_error import ProxyRateLimitError
 from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
@@ -8868,11 +8868,14 @@ def _rate_limit_tier(
 
 def _tier_handler(
     tiers_by_org: dict[str, LiteLLM_RateLimitTierTable],
+    overrides_by_org: dict[str, dict[str, TierModelLimit]] | None = None,
 ) -> tuple[PROXY_MaxParallelRequestsHandler_v3, DualCache]:
     local_cache: Final = DualCache()
 
-    async def resolve(org_id: str) -> LiteLLM_RateLimitTierTable | None:
-        return tiers_by_org.get(org_id)
+    async def resolve(org_id: str) -> OrgTierLimits | None:
+        tier = tiers_by_org.get(org_id)
+        overrides = (overrides_by_org or {}).get(org_id, {})
+        return None if tier is None else OrgTierLimits(tier=tier, overrides=overrides)
 
     handler: Final = PROXY_MaxParallelRequestsHandler_v3(
         internal_usage_cache=InternalUsageCache(local_cache),
@@ -9038,3 +9041,30 @@ def test_io_token_counter_classification_keeps_tier_and_project_buckets_apart() 
     assert not _is_counter_of(tier_itpm, OTPM_DESCRIPTOR_KEYS)
     assert not _is_counter_of(tier_rpm, ITPM_DESCRIPTOR_KEYS | OTPM_DESCRIPTOR_KEYS)
     assert _is_counter_of(project_otpm, OTPM_DESCRIPTOR_KEYS)
+
+
+@pytest.mark.asyncio
+async def test_an_org_override_below_the_tier_lowers_the_limit_the_org_gets() -> None:
+    handler, cache = _tier_handler(
+        {"org-a": _rate_limit_tier({"gpt-4o-mini": TierModelLimit(rpm=5)})},
+        {"org-a": {"gpt-4o-mini": TierModelLimit(rpm=1)}},
+    )
+
+    await _tier_request(handler, cache, _org_key("org-a", "k"))
+    with pytest.raises(ProxyRateLimitError, match="model_per_org_tier"):
+        await _tier_request(handler, cache, _org_key("org-a", "k"))
+
+
+@pytest.mark.asyncio
+async def test_an_org_override_above_the_tier_cannot_raise_the_limit() -> None:
+    handler, cache = _tier_handler(
+        {"org-a": _rate_limit_tier({"gpt-4o-mini": TierModelLimit(rpm=1)})},
+        {"org-a": {"gpt-4o-mini": TierModelLimit(rpm=100, otpm=5)}},
+    )
+
+    descriptors: Final = await handler.create_org_tier_rate_limit_descriptors(_org_key("org-a", "k"), "gpt-4o-mini")
+
+    assert {d["key"]: d["rate_limit"] for d in descriptors} == {
+        "model_per_org_tier": {"requests_per_unit": 1, "tokens_per_unit": None, "window_size": 60},
+        "model_per_org_tier_otpm": {"requests_per_unit": None, "tokens_per_unit": 5, "window_size": 60},
+    }

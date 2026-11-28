@@ -347,6 +347,7 @@ from litellm.constants import (
     PROXY_BUDGET_RESCHEDULER_MAX_TIME,
     PROXY_BUDGET_RESCHEDULER_MIN_TIME,
     PROXY_CONFIG_RELOAD_INTERVAL_SECONDS,
+    RATE_LIMIT_TIER_UPGRADE_INTERVAL_SECONDS,
     REALTIME_SESSION_FAILURE_LOGGED_KEY,
     REALTIME_SESSION_SUCCESS_LOGGED_KEY,
     ROUTER_SETTINGS_MANAGED_OUTSIDE_CONFIG,
@@ -11367,6 +11368,18 @@ class ProxyStartupEvent:
                 replace_existing=True,
                 misfire_grace_time=APSCHEDULER_MISFIRE_GRACE_TIME,
             )
+
+        ### RATE-LIMIT TIER AUTO-UPGRADE ###
+        from litellm.proxy.common_utils.rate_limit_tier_upgrade_job import scheduled_tier_auto_upgrades
+
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]  # apscheduler is untyped
+            scheduled_tier_auto_upgrades,
+            "interval",
+            seconds=RATE_LIMIT_TIER_UPGRADE_INTERVAL_SECONDS,
+            id="rate_limit_tier_auto_upgrade_job",
+            replace_existing=True,
+            misfire_grace_time=APSCHEDULER_MISFIRE_GRACE_TIME,
+        )
 
         ### UPDATE SPEND ###
         scheduler.add_job(
