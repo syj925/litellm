@@ -9,7 +9,8 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { ToolbarSeparator } from "@/components/shared/ToolbarSeparator";
-import { getBreadcrumb } from "@/components/leftnav";
+import { getBreadcrumb, navGroupsForRole } from "@/components/leftnav";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { BlogDropdown } from "@/components/Navbar/BlogDropdown/BlogDropdown";
 import { DocsLink } from "@/components/Navbar/DocsLink/DocsLink";
 import { CommunityEngagementButtons } from "@/components/Navbar/CommunityEngagementButtons/CommunityEngagementButtons";
@@ -42,7 +43,8 @@ export function DashboardHeader({
   deploymentHealth?: ReactNode;
 }) {
   const term = useTerminology();
-  const { title } = getBreadcrumb(usePathname());
+  const { userRole } = useAuthorized();
+  const { title, drillInSection } = getBreadcrumb(usePathname(), navGroupsForRole(userRole));
   const isDesktop = useMediaQuery("(min-width: 768px)", { initializeWithValue: false });
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   if (isDesktop && mobileToolsOpen) setMobileToolsOpen(false);
@@ -67,6 +69,14 @@ export function DashboardHeader({
             <ViewSwitcher />
           </BreadcrumbItem>
           <BreadcrumbSeparator className="max-md:hidden" />
+          {drillInSection && (
+            <>
+              <BreadcrumbItem className="flex-none text-muted-foreground max-md:hidden">
+                {term(drillInSection)}
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="max-md:hidden" />
+            </>
+          )}
           <BreadcrumbItem className="min-w-0">
             <BreadcrumbPage className="truncate">{term(title)}</BreadcrumbPage>
           </BreadcrumbItem>

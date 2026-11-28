@@ -30,6 +30,8 @@ export const pageDescriptions: Record<string, string> = {
   organizations: "Manage organizations and their members",
   projects: "Manage projects within teams",
   "access-groups": "Manage access groups for role-based permissions",
+  "rate-limits": "Your organization's per-model rate limits and their peak usage over the last 24 hours",
+  "rate-limit-tiers": "Define rate-limit tiers with per-model request and token limits for organizations",
   budgets: "Set and monitor spending budgets",
   api_ref: "Browse API documentation and endpoints",
   "model-hub-table": "Explore available AI models and providers",

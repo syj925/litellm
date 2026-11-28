@@ -6,7 +6,7 @@ import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useUISettings } from "@/app/(dashboard)/hooks/uiSettings/useUISettings";
 import useIsOrgAdmin from "@/app/(dashboard)/hooks/useIsOrgAdmin";
 import { isUserTeamAdminForAnyTeam } from "@/utils/roles";
-import { menuGroups, visibleMenuGroups, type MenuVisibilityContext } from "@/components/leftnav";
+import { navGroupsForRole, visibleMenuGroups, type MenuVisibilityContext } from "@/components/leftnav";
 
 export const useVisibleMenuGroups = () => {
   const { userId, userRole, isViewOnly } = useAuthorized();
@@ -29,6 +29,6 @@ export const useVisibleMenuGroups = () => {
       disableVectorStoresForInternalUsers: Boolean(values?.disable_vector_stores_for_internal_users),
       allowVectorStoresForTeamAdmins: Boolean(values?.allow_vector_stores_for_team_admins),
     };
-    return visibleMenuGroups(menuGroups, context);
+    return visibleMenuGroups(navGroupsForRole(userRole), context);
   }, [isOrgAdmin, isTeamAdmin, isViewOnly, userRole, values]);
 };

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../tests/test-utils";
 import { TerminologyProvider } from "@/contexts/TerminologyContext";
 import Sidebar, { menuGroups, getBreadcrumb } from "./leftnav";
+import { customerMenuGroups } from "./nav/CustomerNav";
 
 vi.mock("../utils/roles", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../utils/roles")>();
@@ -384,33 +385,8 @@ describe("Sidebar (leftnav)", () => {
   });
 
   describe("capability-gated Tools children", () => {
-    const internalAuth = {
-      userId: "internal-user-id",
-      accessToken: "test-access-token",
-      userRole: "internal",
-      isViewOnly: false,
-      token: "test-token",
-      userEmail: "internal@example.com",
-      premiumUser: false,
-      disabledPersonalKeyCreation: false,
-      showSSOBanner: false,
-    };
-
     afterEach(() => {
       mockUseAuthorized.mockReset();
-    });
-
-    it("should hide Tool Policies from internal users while keeping other Tools children", async () => {
-      mockUseAuthorized.mockReturnValue(internalAuth);
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      act(() => {
-        fireEvent.click(screen.getByText("Tools"));
-      });
-      await waitFor(() => {
-        expect(screen.getByText("Search Tools")).toBeInTheDocument();
-      });
-      expect(screen.queryByText("Tool Policies")).not.toBeInTheDocument();
     });
 
     it("should show Tool Policies to admins", async () => {
@@ -422,40 +398,6 @@ describe("Sidebar (leftnav)", () => {
       await waitFor(() => {
         expect(screen.getByText("Tool Policies")).toBeInTheDocument();
       });
-    });
-
-    it("should hide the Policies entry from internal users while keeping Guardrails", () => {
-      mockUseAuthorized.mockReturnValue(internalAuth);
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      expect(screen.getByText("Guardrails")).toBeInTheDocument();
-      expect(screen.queryByText("Policies")).not.toBeInTheDocument();
-    });
-
-    it("should hide the Prompts entry from internal users while keeping other Experimental children", async () => {
-      mockUseAuthorized.mockReturnValue(internalAuth);
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      act(() => {
-        fireEvent.click(screen.getByText("Experimental"));
-      });
-      await waitFor(() => {
-        expect(screen.getByText("API Playground")).toBeInTheDocument();
-      });
-      expect(screen.queryByText("Prompts")).not.toBeInTheDocument();
-    });
-
-    it("should hide Old Usage from internal users while keeping other Experimental children", async () => {
-      mockUseAuthorized.mockReturnValue(internalAuth);
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      act(() => {
-        fireEvent.click(screen.getByText("Experimental"));
-      });
-      await waitFor(() => {
-        expect(screen.getByText("API Playground")).toBeInTheDocument();
-      });
-      expect(screen.queryByText("Old Usage")).not.toBeInTheDocument();
     });
 
     it("should show Old Usage to admins", async () => {
@@ -492,22 +434,6 @@ describe("Sidebar (leftnav)", () => {
       mockUseAuthorized.mockReset();
     });
 
-    it("hides Workflow Runs and Memory from an internal user under Agentic", async () => {
-      mockUseAuthorized.mockReturnValue(authFor("internal"));
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      act(() => {
-        fireEvent.click(screen.getByText("Agentic"));
-      });
-      // Liveness gate: the sibling Agents child stays visible to this role, so
-      // the absences below mean the gate fired, not that the group never opened.
-      await waitFor(() => {
-        expect(screen.getByText("Agents")).toBeInTheDocument();
-      });
-      expect(screen.queryByText("Workflow Runs")).not.toBeInTheDocument();
-      expect(screen.queryByText("Memory")).not.toBeInTheDocument();
-    });
-
     // An org admin's session role is "Org Admin", which no capability list
     // carries, and the proxy denies these routes to org admins too because
     // `_user_is_org_admin` needs an organization_id the page-load GET never sends.
@@ -525,13 +451,6 @@ describe("Sidebar (leftnav)", () => {
       expect(screen.queryByText("Memory")).not.toBeInTheDocument();
     });
 
-    it("keeps the Agentic group for an internal user, who can still see Agents", () => {
-      mockUseAuthorized.mockReturnValue(authFor("internal"));
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      expect(screen.getByText("Agentic")).toBeInTheDocument();
-    });
-
     it("shows Workflow Runs and Memory to admins", async () => {
       renderWithProviders(<Sidebar {...defaultProps} />);
 
@@ -542,22 +461,6 @@ describe("Sidebar (leftnav)", () => {
         expect(screen.getByText("Workflow Runs")).toBeInTheDocument();
       });
       expect(screen.getByText("Memory")).toBeInTheDocument();
-    });
-
-    it("hides Guardrails Monitor from an internal user while keeping Usage and Cost Optimization", () => {
-      mockUseAuthorized.mockReturnValue(authFor("internal"));
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      expect(screen.queryByText("Guardrails Monitor")).not.toBeInTheDocument();
-      expect(screen.getByText("Usage")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Lens Beta" })).toHaveAttribute("href", "/ui/lens");
-      expect(screen.getByText("Cost Optimization")).toBeInTheDocument();
-    });
-
-    it("shows Guardrails Monitor to admins", () => {
-      renderWithProviders(<Sidebar {...defaultProps} />);
-
-      expect(screen.getByText("Guardrails Monitor")).toBeInTheDocument();
     });
   });
 
@@ -598,7 +501,7 @@ describe("Sidebar (leftnav)", () => {
 
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    expect(screen.getByText("Organizations")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Organization" })).toHaveAttribute("href", "/ui/organizations");
   });
 
   it("shows Projects to an internal user who administers a team", () => {
@@ -751,31 +654,176 @@ describe("Sidebar (leftnav)", () => {
   });
 });
 
+describe("customer navigation", () => {
+  const defaultProps = { collapsed: false };
+  const customerAuth = (userRole: string, isViewOnly = false) => ({
+    userId: "customer-user-id",
+    accessToken: "test-access-token",
+    userRole,
+    isViewOnly,
+    token: "test-token",
+    userEmail: "customer@example.com",
+    premiumUser: false,
+    disabledPersonalKeyCreation: false,
+    showSSOBanner: false,
+  });
+
+  const sidebarLinkNames = () =>
+    within(screen.getByRole("navigation"))
+      .getAllByRole("link")
+      .map((link) => link.textContent?.trim());
+
+  afterEach(() => {
+    mockUseAuthorized.mockReset();
+    navState.pathname = "/ui/";
+  });
+
+  it("gives an internal user a short task-oriented menu instead of the gateway console", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(sidebarLinkNames()).toEqual([
+      "Home",
+      "API Keys",
+      "Playground",
+      "Models & Pricing",
+      "Logs",
+      "API Reference",
+      "Spend & Usage",
+      "Teams",
+    ]);
+    for (const adminOnly of [
+      "Tools",
+      "Tool Policies",
+      "Policies",
+      "Experimental",
+      "Prompts",
+      "Old Usage",
+      "Agentic",
+      "Workflow Runs",
+      "Memory",
+      "Guardrails Monitor",
+      "Cost Optimization",
+      "Organizations",
+      "Organization",
+      "Members",
+    ]) {
+      expect(screen.queryByText(adminOnly)).not.toBeInTheDocument();
+    }
+  });
+
+  it("hides the Playground from a view-only customer", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("Internal Viewer", true));
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(screen.getByRole("link", { name: "API Keys" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Playground" })).not.toBeInTheDocument();
+  });
+
+  it("opens Spend & Usage on its first page", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(screen.getByRole("link", { name: "Spend & Usage" })).toHaveAttribute("href", "/ui/usage");
+  });
+
+  it("swaps the sidebar to the section's own pages with a way back while inside Spend & Usage", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    navState.pathname = "/ui/rate-limits";
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(screen.getByRole("link", { name: "Back from Spend & Usage" })).toHaveAttribute("href", "/ui/home");
+    expect(screen.getByRole("link", { name: "Rate Limits" })).toHaveAttribute("data-active", "true");
+    expect(
+      within(screen.getByRole("navigation", { name: "Spend & Usage" }))
+        .getAllByRole("link")
+        .map((link) => link.textContent?.trim()),
+    ).toEqual(["Spend & Usage", "Usage", "Rate Limits"]);
+    expect(screen.queryByRole("link", { name: "Teams" })).not.toBeInTheDocument();
+  });
+
+  it("drops Spend & Usage when the page allowlist hides every page inside it", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    renderWithProviders(<Sidebar {...defaultProps} enabledPagesInternalUsers={["api-keys", "logs"]} />);
+
+    expect(screen.getByRole("link", { name: "API Keys" })).toBeInTheDocument();
+    expect(screen.queryByText("Spend & Usage")).not.toBeInTheDocument();
+  });
+
+  it("gives a user whose global role is org admin the customer menu with Spend & Usage and the Playground", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("Org Admin"));
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(screen.getByRole("link", { name: "Spend & Usage" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Playground" })).toBeInTheDocument();
+  });
+
+  it("leaves the admin console unchanged, with no section view, on the same page", () => {
+    navState.pathname = "/ui/usage";
+    renderWithProviders(<Sidebar {...defaultProps} />);
+
+    expect(screen.getByText("Guardrails Monitor")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Back from/ })).not.toBeInTheDocument();
+  });
+
+  it("titles a page inside Spend & Usage with its section", () => {
+    expect(getBreadcrumb("/ui/rate-limits", customerMenuGroups)).toEqual({
+      section: "Organization",
+      drillInSection: "Spend & Usage",
+      title: "Rate Limits",
+    });
+  });
+});
+
 describe("getBreadcrumb", () => {
   it("resolves a top-level route to its section + title", () => {
-    expect(getBreadcrumb("/ui/api-keys")).toEqual({ section: "AI Gateway", title: "Virtual Keys" });
-    expect(getBreadcrumb("/ui/logs")).toEqual({ section: "Observability", title: "Logs" });
+    expect(getBreadcrumb("/ui/api-keys")).toEqual({
+      drillInSection: null,
+      section: "AI Gateway",
+      title: "Virtual Keys",
+    });
+    expect(getBreadcrumb("/ui/logs")).toEqual({ drillInSection: null, section: "Observability", title: "Logs" });
   });
 
   it("resolves routes whose segment differs from the sidebar page id", () => {
-    expect(getBreadcrumb("/ui/models-and-endpoints")).toEqual({ section: "AI Gateway", title: "Models + Endpoints" });
-    expect(getBreadcrumb("/ui/usage")).toEqual({ section: "Observability", title: "Usage" });
-    expect(getBreadcrumb("/ui/old-usage")).toEqual({ section: "Developer Tools", title: "Old Usage" });
+    expect(getBreadcrumb("/ui/models-and-endpoints")).toEqual({
+      drillInSection: null,
+      section: "AI Gateway",
+      title: "Models + Endpoints",
+    });
+    expect(getBreadcrumb("/ui/usage")).toEqual({ drillInSection: null, section: "Observability", title: "Usage" });
+    expect(getBreadcrumb("/ui/old-usage")).toEqual({
+      drillInSection: null,
+      section: "Developer Tools",
+      title: "Old Usage",
+    });
   });
 
   it("titles the dashboard root as Home", () => {
-    expect(getBreadcrumb("/ui/")).toEqual({ section: "AI Gateway", title: "Home" });
+    expect(getBreadcrumb("/ui/")).toEqual({ drillInSection: null, section: "AI Gateway", title: "Home" });
   });
 
   it("resolves a nested child route to its parent section", () => {
-    expect(getBreadcrumb("/ui/search-tools/")).toEqual({ section: "AI Gateway", title: "Search Tools" });
+    expect(getBreadcrumb("/ui/search-tools/")).toEqual({
+      drillInSection: null,
+      section: "AI Gateway",
+      title: "Search Tools",
+    });
   });
 
   it("resolves router-settings under the Settings section", () => {
-    expect(getBreadcrumb("/ui/router-settings")).toEqual({ section: "Settings", title: "Router Settings" });
+    expect(getBreadcrumb("/ui/router-settings")).toEqual({
+      drillInSection: null,
+      section: "Settings",
+      title: "Router Settings",
+    });
   });
 
   it("falls back to a prettified title with no section for unknown routes", () => {
-    expect(getBreadcrumb("/ui/some-unknown-page")).toEqual({ section: null, title: "Some Unknown Page" });
+    expect(getBreadcrumb("/ui/some-unknown-page")).toEqual({
+      drillInSection: null,
+      section: null,
+      title: "Some Unknown Page",
+    });
   });
 });

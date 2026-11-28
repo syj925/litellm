@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { getAvailablePages } from "./page_utils";
 import { menuGroups } from "./leftnav";
+import { customerMenuGroups } from "./nav/CustomerNav";
 import { pageDescriptions } from "./page_metadata";
 import { internalUserRoles } from "@/utils/roles";
 
@@ -138,7 +139,7 @@ describe("Page Utils - LeftNav Sync", () => {
     const menuPageKeys: string[] = [];
     const excludedParents = ["tools", "experimental", "settings"];
 
-    menuGroups.forEach((group) => {
+    [...menuGroups, ...customerMenuGroups].forEach((group) => {
       group.items.forEach((item) => {
         if (item.page && !excludedParents.includes(item.page)) {
           menuPageKeys.push(item.page);
@@ -179,7 +180,7 @@ describe("Page Utils - LeftNav Sync", () => {
 
       // Parent should be one of the group labels
       const parentGroup = parts[0];
-      const groupLabels = menuGroups.map((g) => g.groupLabel);
+      const groupLabels = [...menuGroups, ...customerMenuGroups].map((g) => g.groupLabel);
       expect(
         groupLabels,
         `Parent group "${parentGroup}" for page "${page.page}" should be a valid group label`,

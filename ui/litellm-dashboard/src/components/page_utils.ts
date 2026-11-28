@@ -3,6 +3,7 @@
  */
 
 import { labelText, menuGroups } from "./leftnav";
+import { customerMenuGroups } from "./nav/CustomerNav";
 import { pageDescriptions, PageMetadata } from "./page_metadata";
 import { internalUserRoles } from "@/utils/roles";
 
@@ -32,7 +33,7 @@ const isPageAccessibleToInternalUsers = (pageRoles?: string[]): boolean => {
 export const getAvailablePages = (): PageMetadata[] => {
   const pages: PageMetadata[] = [];
 
-  menuGroups.forEach((group) => {
+  [...menuGroups, ...customerMenuGroups].forEach((group) => {
     group.items.forEach((item) => {
       // Add top-level items (skip parent containers like 'tools', 'experimental', 'settings')
       // Also skip items that internal users cannot access
@@ -41,6 +42,7 @@ export const getAvailablePages = (): PageMetadata[] => {
         item.page !== "tools" &&
         item.page !== "experimental" &&
         item.page !== "settings" &&
+        !item.drillIn &&
         isPageAccessibleToInternalUsers(item.roles)
       ) {
         pages.push({
@@ -69,5 +71,5 @@ export const getAvailablePages = (): PageMetadata[] => {
     });
   });
 
-  return pages;
+  return pages.filter((entry, index) => pages.findIndex((other) => other.page === entry.page) === index);
 };

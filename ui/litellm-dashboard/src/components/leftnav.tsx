@@ -25,6 +25,7 @@ import {
 } from "@/components/shared/Sidebar";
 import {
   Activity,
+  ArrowLeft,
   Aperture,
   BarChart3,
   Bell,
@@ -83,6 +84,7 @@ import {
   proxyAdminTierRoles,
 } from "../utils/roles";
 import BetaBadge from "./BetaBadge";
+import { customerMenuGroups } from "./nav/CustomerNav";
 import SidebarAccountMenu from "./SidebarAccountMenu/SidebarAccountMenu";
 import SidebarUsageCard from "./SidebarUsageCard";
 import { routeSegmentForPathname, uiHref } from "@/utils/uiHref";
@@ -117,6 +119,8 @@ export interface MenuItem {
   children?: MenuItem[];
   icon?: React.ReactNode;
   external_url?: string;
+  /** Opens the section's own sub-navigation in the sidebar instead of expanding in place. */
+  drillIn?: boolean;
 }
 
 export interface MenuGroup {
@@ -501,8 +505,8 @@ export const routeOf = (item: MenuItem): string => item.route ?? item.page;
 
 const routeForPathname = (pathname: string): string => routeSegmentForPathname(pathname) || HOME_ROUTE;
 
-const findParentKey = (route: string): string | null => {
-  for (const group of menuGroups) {
+const findParentKey = (route: string, groups: readonly MenuGroup[] = menuGroups): string | null => {
+  for (const group of groups) {
     for (const item of group.items) {
       if (item.children?.some((c) => routeOf(c) === route)) return item.key;
     }
@@ -510,8 +514,8 @@ const findParentKey = (route: string): string | null => {
   return null;
 };
 
-const findMenuItemKey = (route: string): string => {
-  for (const group of menuGroups) {
+const findMenuItemKey = (route: string, groups: readonly MenuGroup[] = menuGroups): string => {
+  for (const group of groups) {
     for (const item of group.items) {
       if (routeOf(item) === route) return item.key;
       const child = item.children?.find((c) => routeOf(c) === route);
@@ -527,6 +531,8 @@ const SECTION_DISPLAY: Record<string, string> = {
   "ACCESS CONTROL": "Access Control",
   "DEVELOPER TOOLS": "Developer Tools",
   SETTINGS: "Settings",
+  DEVELOP: "Develop",
+  ORGANIZATION: "Organization",
 };
 
 export const sectionText = (groupLabel: string): string => SECTION_DISPLAY[groupLabel] ?? groupLabel;
@@ -539,19 +545,36 @@ const prettify = (key: string): string =>
 
 export const labelText = (item: MenuItem): string => (typeof item.label === "string" ? item.label : prettify(item.key));
 
+export interface Breadcrumb {
+  section: string | null;
+  /** The drill-in section the page belongs to, shown before the page title in the top bar. */
+  drillInSection: string | null;
+  title: string;
+}
+
 // Breadcrumb ("Section" / "Page") for the top bar, derived from the same nav config.
-export const getBreadcrumb = (pathname: string): { section: string | null; title: string } => {
+export const getBreadcrumb = (pathname: string, groups: readonly MenuGroup[] = menuGroups): Breadcrumb => {
   const route = routeForPathname(pathname);
-  for (const group of menuGroups) {
+  for (const group of groups) {
     for (const item of group.items) {
       const section = sectionText(group.groupLabel);
-      if (routeOf(item) === route) return { section, title: labelText(item) };
+      if (routeOf(item) === route) return { section, drillInSection: null, title: labelText(item) };
       const child = item.children?.find((c) => routeOf(c) === route);
-      if (child) return { section, title: labelText(child) };
+      if (child) return { section, drillInSection: item.drillIn ? labelText(item) : null, title: labelText(child) };
     }
   }
-  return { section: null, title: prettify(route) };
+  return { section: null, drillInSection: null, title: prettify(route) };
 };
+
+/** Admins get the full gateway console; everyone else gets the customer navigation. */
+export const navGroupsForRole = (userRole: string): readonly MenuGroup[] =>
+  isAdminRole(userRole) ? menuGroups : customerMenuGroups;
+
+/** The drill-in section whose sub-navigation the sidebar shows for this route, if any. */
+export const activeDrillInSection = (groups: readonly MenuGroup[], route: string): MenuItem | null =>
+  groups
+    .flatMap((group) => group.items)
+    .find((item) => item.drillIn && item.children?.some((child) => routeOf(child) === route)) ?? null;
 
 const Sidebar_: React.FC<SidebarProps> = ({
   collapsed = false,
@@ -576,10 +599,11 @@ const Sidebar_: React.FC<SidebarProps> = ({
   const baseUrl = getProxyBaseUrl();
   const version = healthData?.litellm_version;
   const currentRoute = routeForPathname(usePathname());
-  const selectedKey = findMenuItemKey(currentRoute);
+  const navGroups = navGroupsForRole(userRole);
+  const selectedKey = findMenuItemKey(currentRoute, navGroups);
 
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
-    const parent = findParentKey(currentRoute);
+    const parent = findParentKey(currentRoute, navGroups);
     return new Set(parent ? [parent] : []);
   });
 
@@ -589,7 +613,7 @@ const Sidebar_: React.FC<SidebarProps> = ({
   const [prevRoute, setPrevRoute] = useState(currentRoute);
   if (currentRoute !== prevRoute) {
     setPrevRoute(currentRoute);
-    const parent = findParentKey(currentRoute);
+    const parent = findParentKey(currentRoute, navGroups);
     if (parent && !openGroups.has(parent)) {
       setOpenGroups((prev) => new Set(prev).add(parent));
     }
@@ -610,8 +634,9 @@ const Sidebar_: React.FC<SidebarProps> = ({
       disableVectorStoresForInternalUsers,
       allowVectorStoresForTeamAdmins,
     };
-    return visibleMenuGroups(menuGroups, context);
+    return visibleMenuGroups(navGroups, context);
   }, [
+    navGroups,
     allowAgentsForTeamAdmins,
     allowVectorStoresForTeamAdmins,
     disableAgentsForInternalUsers,
@@ -675,7 +700,26 @@ const Sidebar_: React.FC<SidebarProps> = ({
     );
   };
 
+  const renderDrillInEntry = (item: MenuItem) => {
+    const firstChild = item.children?.[0];
+    if (!firstChild) return null;
+    return (
+      <SidebarMenuItem key={item.key}>
+        <Link
+          href={uiHref(routeOf(firstChild))}
+          title={collapsed ? term(labelText(item)) : undefined}
+          className={cn(sidebarMenuButtonVariants({ isActive: false, size: "default" }))}
+        >
+          {item.icon}
+          <span className="flex-1 truncate group-data-[collapsed=true]/sidebar:hidden">{labelOf(item)}</span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground group-data-[collapsed=true]/sidebar:hidden" />
+        </Link>
+      </SidebarMenuItem>
+    );
+  };
+
   const renderItem = (item: MenuItem) => {
+    if (item.drillIn) return renderDrillInEntry(item);
     const isGroup = !!item.children && item.children.length > 0;
     if (!isGroup) {
       return <SidebarMenuItem key={item.key}>{renderLeaf(item, false)}</SidebarMenuItem>;
@@ -710,6 +754,8 @@ const Sidebar_: React.FC<SidebarProps> = ({
       </SidebarMenuItem>
     );
   };
+
+  const drillInSection = activeDrillInSection(visibleGroups, currentRoute);
 
   const logoSrc = logoUrl || bundledLogoSrc(baseUrl, { dark: false, monogram: collapsed });
   const reachableDarkLogo = logoUrlDark === erroredDarkLogo ? null : logoUrlDark;
@@ -755,15 +801,38 @@ const Sidebar_: React.FC<SidebarProps> = ({
       </SidebarHeader>
 
       <ScrollArea className="min-h-0 flex-1">
-        <nav className="flex flex-col gap-0.5 px-3 pb-3">
-          {visibleGroups.map((group, gi) => (
-            <SidebarGroup key={group.groupLabel}>
-              {gi > 0 && <SidebarSeparator className="hidden group-data-[collapsed=true]/sidebar:block" />}
-              <SidebarGroupLabel>{term(group.groupLabel)}</SidebarGroupLabel>
-              <SidebarMenu>{group.items.map((item) => renderItem(item))}</SidebarMenu>
+        {drillInSection ? (
+          <nav className="flex flex-col gap-0.5 px-3 pb-3" aria-label={term(labelText(drillInSection))}>
+            <SidebarGroup>
+              <Link
+                href={uiHref(HOME_ROUTE)}
+                title={collapsed ? "Back" : undefined}
+                aria-label={`Back from ${term(labelText(drillInSection))}`}
+                className={cn(sidebarMenuButtonVariants({ isActive: false, size: "default" }), "font-medium")}
+              >
+                <ArrowLeft className="size-4 shrink-0" />
+                <span className="flex-1 truncate group-data-[collapsed=true]/sidebar:hidden">
+                  {labelOf(drillInSection)}
+                </span>
+              </Link>
+              <SidebarMenu className="mt-2">
+                {drillInSection.children?.map((child) => (
+                  <SidebarMenuItem key={child.key}>{renderLeaf(child, false)}</SidebarMenuItem>
+                ))}
+              </SidebarMenu>
             </SidebarGroup>
-          ))}
-        </nav>
+          </nav>
+        ) : (
+          <nav className="flex flex-col gap-0.5 px-3 pb-3">
+            {visibleGroups.map((group, gi) => (
+              <SidebarGroup key={group.groupLabel || `group-${gi}`}>
+                {gi > 0 && <SidebarSeparator className="hidden group-data-[collapsed=true]/sidebar:block" />}
+                {group.groupLabel && <SidebarGroupLabel>{term(group.groupLabel)}</SidebarGroupLabel>}
+                <SidebarMenu>{group.items.map((item) => renderItem(item))}</SidebarMenu>
+              </SidebarGroup>
+            ))}
+          </nav>
+        )}
       </ScrollArea>
 
       <SidebarFooter>
