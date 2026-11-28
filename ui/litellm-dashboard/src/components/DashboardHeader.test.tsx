@@ -181,6 +181,18 @@ describe("DashboardHeader for customers", () => {
     expect(screen.getByRole("link", { name: /docs/i })).toBeInTheDocument();
   });
 
+  it("keeps the operator's tools out of a customer's mobile menu too", () => {
+    state.userRole = "Internal User";
+    renderDashboardHeader();
+
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+
+    const menu = screen.getByRole("dialog");
+    expect(within(menu).getByText("Settings")).toBeInTheDocument();
+    expect(within(menu).queryByText("Gateway tools")).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: /docs/i })).not.toBeInTheDocument();
+  });
+
   it("puts the Spend & Usage section before a customer's page title", () => {
     state.userRole = "Internal User";
     state.isDesktop = true;

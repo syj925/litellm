@@ -75,11 +75,13 @@ const SpendLimitRowView = ({ row }: { row: SpendLimitRow }) => (
 
 const SpendLimitSection = ({
   title,
+  budgetsName,
   empty,
   state,
   note,
 }: {
   title: string;
+  budgetsName: string;
   empty: string;
   state: SectionState;
   note?: string;
@@ -90,14 +92,12 @@ const SpendLimitSection = ({
     </CardHeader>
     <CardContent>
       {state.status === "loading" && <Skeleton className="h-12 w-full" />}
-      {state.status === "error" && (
-        <p className="text-sm text-destructive">Could not load {title.toLowerCase()} budgets.</p>
-      )}
+      {state.status === "error" && <p className="text-sm text-destructive">Could not load {budgetsName}.</p>}
       {state.status === "ready" && state.sources.length === 0 && (
         <p className="text-sm text-muted-foreground">{empty}</p>
       )}
       {state.status === "ready" && state.sources.length > 0 && (
-        <ul aria-label={`${title} budgets`} className="flex flex-col divide-y">
+        <ul aria-label={budgetsName.charAt(0).toUpperCase() + budgetsName.slice(1)} className="flex flex-col divide-y">
           {buildSpendLimitRows(state.sources).map((row) => (
             <SpendLimitRowView key={row.id} row={row} />
           ))}
@@ -113,7 +113,7 @@ export const SpendLimitsPage = () => {
   const user = useCurrentUser();
   const organizations = useOrganizations();
   const teams = useAllTeams();
-  const keys = useKeys(1, KEY_PAGE_SIZE, { userID: userId }, { enabled: userId !== null });
+  const keys = useKeys(1, KEY_PAGE_SIZE, { userID: userId, ownKeysOnly: true }, { enabled: userId !== null });
   const keysTruncated = keys.data !== undefined && keys.data.total_count > keys.data.keys.length;
 
   return (
@@ -128,21 +128,25 @@ export const SpendLimitsPage = () => {
       <PageContent className="flex max-w-5xl flex-col gap-4">
         <SpendLimitSection
           title="You"
+          budgetsName="your personal budget"
           empty="No personal budget."
           state={sectionState(user, (data) => [userBudgetSource(data)])}
         />
         <SpendLimitSection
           title="Organization"
+          budgetsName="organization budgets"
           empty="You are not part of an organization."
           state={sectionState(organizations, parseOrganizationBudgetSources)}
         />
         <SpendLimitSection
           title="Teams"
+          budgetsName="team budgets"
           empty="You are not on any team."
           state={sectionState(teams, teamBudgetSources)}
         />
         <SpendLimitSection
           title="API keys"
+          budgetsName="API key budgets"
           empty="You have no API keys."
           state={sectionState(keys, (data) => keyBudgetSources(data.keys, userId ?? ""))}
           note={keysTruncated ? `Showing budgets for the first ${KEY_PAGE_SIZE} keys only.` : undefined}

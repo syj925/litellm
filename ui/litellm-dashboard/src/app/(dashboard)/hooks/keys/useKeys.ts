@@ -45,6 +45,8 @@ export interface KeyListCallOptions {
   sortOrder?: string | null;
   expand?: string | null;
   status?: string | null;
+  /** Only the caller's own keys, without the team keys and created-by keys the admin key list adds. */
+  ownKeysOnly?: boolean;
 }
 
 const keyListCall = async (accessToken: string, page: number, pageSize: number, options: KeyListCallOptions = {}) => {
@@ -71,8 +73,8 @@ const keyListCall = async (accessToken: string, page: number, pageSize: number, 
         expand: options.expand,
         status: options.status,
         return_full_object: "true",
-        include_team_keys: "true",
-        include_created_by_keys: "true",
+        include_team_keys: options.ownKeysOnly ? undefined : "true",
+        include_created_by_keys: options.ownKeysOnly ? undefined : "true",
         // Opt into substring matching so the admin key-list search box keeps
         // matching partial user_id/key_alias. /key/list is exact by default.
         substring_matching: "true",

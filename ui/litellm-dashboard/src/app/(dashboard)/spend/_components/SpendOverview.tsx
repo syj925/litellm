@@ -7,8 +7,12 @@ import {
   useOrganizationTierUsage,
 } from "@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
-import { HOME_USAGE_DAYS, useHomeUsage } from "@/app/(dashboard)/home/_components/useHomeUsage";
-import type { OverviewTotals } from "@/app/(dashboard)/usage/_components/components/overview/overviewData";
+import { useDailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
+import {
+  type OverviewTotals,
+  overviewTotals,
+} from "@/app/(dashboard)/usage/_components/components/overview/overviewData";
 import { Meter, MeterIndicator, MeterTrack } from "@/components/shared/Meter";
 import { OverviewLinkCard } from "@/components/shared/OverviewLinkCard";
 import { Page, PageContent } from "@/components/shared/Page";
@@ -85,14 +89,17 @@ const useRateLimitCard = (): CardState<CardSummary> => {
   return { kind: "ready", summary: rateLimitSummary(usage.data) };
 };
 
+const USAGE_WINDOW_DAYS = 7;
+
 export const SpendOverview = () => {
   const cost = useCostCard();
   const rateLimits = useRateLimitCard();
-  const usage = useHomeUsage();
+  const { accessToken, userId, userRole } = useAuthorized();
+  const activity = useDailyActivityRange(accessToken, userId ?? null, userRole ?? "", USAGE_WINDOW_DAYS);
   const usageState = (summarize: (totals: OverviewTotals) => CardSummary): CardState<CardSummary> => {
-    if (usage.loading) return LOADING;
-    if (usage.failed) return ERROR;
-    return { kind: "ready", summary: summarize(usage.totals) };
+    if (activity.loading) return LOADING;
+    if (activity.failed) return ERROR;
+    return { kind: "ready", summary: summarize(overviewTotals(activity.metadata, null)) };
   };
 
   return (
@@ -108,7 +115,11 @@ export const SpendOverview = () => {
           <OverviewCard title="Cost this period" route="spend-limits" state={cost}>
             {(summary) => <BudgetMeter summary={summary} />}
           </OverviewCard>
-          <OverviewCard title={`Usage, last ${HOME_USAGE_DAYS} days`} route="usage" state={usageState(usageSummary)} />
+          <OverviewCard
+            title={`Usage, last ${USAGE_WINDOW_DAYS} days`}
+            route="usage"
+            state={usageState(usageSummary)}
+          />
           <OverviewCard title="Rate limits" route="rate-limits" state={rateLimits} />
           <OverviewCard title="Cache analysis" route="cache-analysis" state={usageState(cacheSummary)} />
         </div>

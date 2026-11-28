@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useHomeUsage } from "@/app/(dashboard)/home/_components/useHomeUsage";
+import { useDailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 import {
   useMyRateLimitOrganizations,
   useOrganizationTierUsage,
@@ -11,7 +11,10 @@ import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
 import { SpendOverview } from "./SpendOverview";
 
 vi.mock("@/app/(dashboard)/hooks/users/useCurrentUser", () => ({ useCurrentUser: vi.fn() }));
-vi.mock("@/app/(dashboard)/home/_components/useHomeUsage", () => ({ HOME_USAGE_DAYS: 7, useHomeUsage: vi.fn() }));
+vi.mock("@/app/(dashboard)/components/costs/useDailyActivityRange", () => ({ useDailyActivityRange: vi.fn() }));
+vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
+  default: () => ({ accessToken: "token", userId: "user-1", userRole: "Internal User" }),
+}));
 vi.mock("@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers", () => ({
   useMyRateLimitOrganizations: vi.fn(),
   useOrganizationTierUsage: vi.fn(),
@@ -20,33 +23,26 @@ vi.mock("@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers", () => ({
 const ready = <T,>(data: T) => ({ isPending: false, isError: false, data });
 const pending = { isPending: true, isError: false, data: undefined };
 
-const TOTALS = {
-  spend: 3,
-  requests: 1200,
-  successful: 1200,
-  failed: 0,
-  tokens: 2_500_000,
-  inputTokens: 2_000_000,
-  cacheReadTokens: 500_000,
-  outputTokens: 500_000,
-  cacheWriteTokens: 0,
-  avgCostPerRequest: 0,
-  avgLatencyMs: null,
-  successRate: 100,
-};
-
-const LOADED_USAGE = {
+const LOADED_ACTIVITY = {
+  dateValue: {},
+  onDateChange: () => undefined,
   results: [],
-  totals: TOTALS,
+  metadata: {
+    total_api_requests: 1200,
+    total_successful_requests: 1200,
+    total_tokens: 2_500_000,
+    total_prompt_tokens: 2_000_000,
+    total_cache_read_input_tokens: 500_000,
+  },
   loading: false,
-  requestCountsPending: false,
   failed: false,
-  budget: null,
-  retry: () => undefined,
+  scope: {},
 };
 
-const mockUsage = (overrides: Partial<ReturnType<typeof useHomeUsage>> = {}) =>
-  vi.mocked(useHomeUsage).mockReturnValue({ ...LOADED_USAGE, ...overrides });
+const mockUsage = (overrides: Partial<typeof LOADED_ACTIVITY> = {}) =>
+  vi
+    .mocked(useDailyActivityRange)
+    .mockReturnValue({ ...LOADED_ACTIVITY, ...overrides } as unknown as ReturnType<typeof useDailyActivityRange>);
 
 const mockUser = (user: Readonly<{ spend: number; max_budget: number | null; budget_reset_at: string | null }>) =>
   vi.mocked(useCurrentUser).mockReturnValue(ready(user) as unknown as ReturnType<typeof useCurrentUser>);

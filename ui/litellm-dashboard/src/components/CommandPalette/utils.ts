@@ -25,22 +25,22 @@ const matchRank = (item: PaletteNavItem, query: string): number => {
 
 export const flattenNavItems = (groups: readonly MenuGroup[], term: Term = keepTerminology): PaletteNavItem[] =>
   groups.flatMap((group) => {
-    const flattenItems = (items: MenuGroup["items"]): PaletteNavItem[] =>
+    const flattenItems = (items: MenuGroup["items"], section: string): PaletteNavItem[] =>
       items.flatMap((item) => {
         if (item.external_url) return [];
-        if (item.children) return flattenItems(item.children);
+        if (item.children) return flattenItems(item.children, item.drillIn ? labelText(item) : section);
         return [
           {
             key: item.key,
             label: term(labelText(item)),
-            section: term(sectionText(group.groupLabel)),
+            section: term(section),
             route: routeOf(item),
             icon: item.icon,
           },
         ];
       });
 
-    return flattenItems(group.items);
+    return flattenItems(group.items, sectionText(group.groupLabel));
   });
 
 export const matchNavItems = (items: readonly PaletteNavItem[], query: string): PaletteNavItem[] => {

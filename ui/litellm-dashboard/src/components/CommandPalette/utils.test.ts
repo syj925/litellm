@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { visibleMenuGroups, type MenuGroup, menuGroups } from "@/components/leftnav";
 import { toSiTerminology } from "@/lib/terminology";
+import { customerMenuGroups } from "@/components/nav/CustomerNav";
 import { flattenNavItems, matchNavItems, paletteScopeForRoute, shortcutLabel, type PaletteNavItem } from "./utils";
 
 describe("paletteScopeForRoute", () => {
@@ -37,6 +38,22 @@ describe("flattenNavItems", () => {
     expect(flattenNavItems(groups, toSiTerminology).map(({ label, section }) => ({ label, section }))).toEqual([
       { label: "SI Hub", section: "SI Gateway" },
     ]);
+  });
+});
+
+describe("palette search over the customer navigation", () => {
+  it("finds the Spend & Usage pages by their section name", () => {
+    const items = flattenNavItems(customerMenuGroups);
+
+    expect(matchNavItems(items, "spend & usage").map((item) => item.route)).toEqual([
+      "spend",
+      "usage",
+      "spend-limits",
+      "rate-limits",
+      "cache-analysis",
+    ]);
+    expect(items.find((item) => item.route === "spend")?.section).toBe("Spend & Usage");
+    expect(items.find((item) => item.route === "teams")?.section).toBe("Organization");
   });
 });
 

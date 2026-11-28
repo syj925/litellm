@@ -424,6 +424,24 @@ describe("useKeys", () => {
     expect(result.current.data?.keys[0].project_id).toBe("project-1");
   });
 
+  it("asks only for the caller's own keys when ownKeysOnly is set", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ keys: [mockKeys[0]], total_count: 1, current_page: 1, total_pages: 1 }),
+    });
+
+    const { result } = renderHook(() => useKeys(1, 10, { userID: "user-1", ownKeysOnly: true }), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    const callUrl = String(mockFetch.mock.calls[0][0]);
+    expect(callUrl).toContain("user_id=user-1");
+    expect(callUrl).not.toContain("include_team_keys");
+    expect(callUrl).not.toContain("include_created_by_keys");
+  });
+
   it("should pass both projectID and teamID filters to the API", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

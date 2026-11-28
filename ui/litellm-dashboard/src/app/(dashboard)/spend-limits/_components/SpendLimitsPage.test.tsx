@@ -52,7 +52,7 @@ describe("SpendLimitsPage", () => {
 
     render(<SpendLimitsPage />);
 
-    const own = within(screen.getByRole("list", { name: "You budgets" }));
+    const own = within(screen.getByRole("list", { name: "Your personal budget" }));
     expect(own.getByText("me@example.com")).toBeInTheDocument();
     expect(own.getByText("$85.00")).toBeInTheDocument();
     expect(own.getByText("/ $100.00")).toBeInTheDocument();
@@ -101,13 +101,26 @@ describe("SpendLimitsPage", () => {
 
     render(<SpendLimitsPage />);
 
-    const [first, second] = within(screen.getByRole("list", { name: "Teams budgets" })).getAllByRole("listitem");
+    const [first, second] = within(screen.getByRole("list", { name: "Team budgets" })).getAllByRole("listitem");
     expect(first).toHaveTextContent("Nearly out");
     expect(second).toHaveTextContent("Roomy");
     expect(screen.getByRole("meter", { name: "Nearly out budget used" })).toHaveAttribute("aria-valuetext", "99% used");
-    const keyList = within(screen.getByRole("list", { name: "API keys budgets" }));
+    const keyList = within(screen.getByRole("list", { name: "API key budgets" }));
     expect(keyList.getByText("mine")).toBeInTheDocument();
     expect(screen.queryByText("theirs")).not.toBeInTheDocument();
+  });
+
+  it("asks the key list for the user's own keys only, so teammates' keys cannot crowd them out", () => {
+    mockQueries({});
+
+    render(<SpendLimitsPage />);
+
+    expect(vi.mocked(useKeys)).toHaveBeenCalledWith(
+      1,
+      expect.any(Number),
+      expect.objectContaining({ ownKeysOnly: true }),
+      expect.anything(),
+    );
   });
 
   it("says when only the first page of keys is shown", () => {

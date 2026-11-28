@@ -750,6 +750,25 @@ describe("customer navigation", () => {
     expect(screen.queryByText("Spend & Usage")).not.toBeInTheDocument();
   });
 
+  it("opens Spend & Usage on its first page the allowlist still shows, and lists only those pages inside", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    navState.pathname = "/ui/usage";
+    renderWithProviders(<Sidebar {...defaultProps} enabledPagesInternalUsers={["new_usage", "rate-limits"]} />);
+
+    expect(
+      within(screen.getByRole("navigation", { name: "Spend & Usage" }))
+        .getAllByRole("link")
+        .map((link) => link.textContent?.trim()),
+    ).toEqual(["Spend & Usage", "Usage", "Rate Limits"]);
+  });
+
+  it("links the Spend & Usage entry to the first page the allowlist still shows", () => {
+    mockUseAuthorized.mockReturnValue(customerAuth("internal"));
+    renderWithProviders(<Sidebar {...defaultProps} enabledPagesInternalUsers={["new_usage", "rate-limits"]} />);
+
+    expect(screen.getByRole("link", { name: "Spend & Usage" })).toHaveAttribute("href", "/ui/usage");
+  });
+
   it("gives a user whose global role is org admin the customer menu with Spend & Usage and the Playground", () => {
     mockUseAuthorized.mockReturnValue(customerAuth("Org Admin"));
     renderWithProviders(<Sidebar {...defaultProps} />);

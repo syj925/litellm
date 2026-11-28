@@ -223,4 +223,12 @@ describe("Page Utils - LeftNav Sync", () => {
       expect(pages.length, `Group "${groupName}" should have at least one page`).toBeGreaterThan(0);
     });
   });
+  it("offers the customer-only Spend & Usage pages in the internal-user page picker", () => {
+    const pages = getAvailablePages();
+
+    for (const page of ["spend", "spend-limits", "cache-analysis"]) {
+      expect(pages.find((entry) => entry.page === page)?.group).toBe("ORGANIZATION > Spend & Usage");
+    }
+    expect(pages.some((entry) => entry.page === "spend-and-usage")).toBe(false);
+  });
 });
