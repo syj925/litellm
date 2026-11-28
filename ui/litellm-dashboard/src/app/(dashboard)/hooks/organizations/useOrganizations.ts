@@ -11,7 +11,7 @@ export interface OrganizationListFilters {
 }
 
 export const useOrganizations = (filters?: OrganizationListFilters): UseQueryResult<Organization[]> => {
-  const { accessToken, userId, userRole, premiumUser } = useAuthorized();
+  const { accessToken, userId, userRole } = useAuthorized();
   const orgId = filters?.org_id || null;
   const orgAlias = filters?.org_alias || null;
   const hasSession = Boolean(accessToken && userId && userRole);
@@ -22,16 +22,16 @@ export const useOrganizations = (filters?: OrganizationListFilters): UseQueryRes
         : {},
     ),
     queryFn: async () => await organizationListCall(accessToken!, orgId, orgAlias),
-    enabled: hasSession && premiumUser === true,
+    enabled: hasSession,
   });
 };
 
 export const useOrganization = (organizationID?: string) => {
   const queryClient = useQueryClient();
-  const { accessToken, premiumUser } = useAuthorized();
+  const { accessToken } = useAuthorized();
   return useQuery<Organization>({
     queryKey: organizationKeys.detail(organizationID!),
-    enabled: Boolean(accessToken && organizationID) && premiumUser === true,
+    enabled: Boolean(accessToken && organizationID),
 
     queryFn: async () => {
       if (!accessToken || !organizationID) {

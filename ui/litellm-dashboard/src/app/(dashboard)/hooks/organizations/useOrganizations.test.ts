@@ -197,7 +197,8 @@ describe("useOrganizations", () => {
     expect(organizationListCall).not.toHaveBeenCalled();
   });
 
-  it("does not call the organization API when the session is not premium", async () => {
+  it("fetches organizations without an enterprise license", async () => {
+    (organizationListCall as any).mockResolvedValue(mockOrganizations);
     mockUseAuthorized.mockReturnValue({
       accessToken: "test-access-token",
       userId: "test-user-id",
@@ -211,10 +212,7 @@ describe("useOrganizations", () => {
 
     const { result } = renderHook(() => useOrganizations(), { wrapper });
 
-    expect(result.current.isLoading).toBe(false);
-    expect(result.current.data).toBeUndefined();
-    expect(result.current.isFetched).toBe(false);
-    expect(organizationListCall).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.data).toEqual(mockOrganizations));
   });
 
   it("should not execute query when userId is missing", async () => {
@@ -376,7 +374,8 @@ describe("useOrganization", () => {
     expect(result.current.isLoading).toBe(false);
   });
 
-  it("does not call the organization info API when the session is not premium", () => {
+  it("fetches an organization's details without an enterprise license", async () => {
+    (organizationInfoCall as any).mockResolvedValue(mockOrganizations[0]);
     mockUseAuthorized.mockReturnValue({
       accessToken: "test-access-token",
       userId: "test-user-id",
@@ -390,10 +389,7 @@ describe("useOrganization", () => {
 
     const { result } = renderHook(() => useOrganization("org-1"), { wrapper });
 
-    expect(result.current.isLoading).toBe(false);
-    expect(result.current.data).toBeUndefined();
-    expect(result.current.isFetched).toBe(false);
-    expect(organizationInfoCall).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.data).toEqual(mockOrganizations[0]));
   });
 
   it("falls through to the detail API call when no cached list contains the organization", async () => {
