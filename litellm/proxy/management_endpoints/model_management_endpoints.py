@@ -170,6 +170,7 @@ from litellm.types.proxy.management_endpoints.model_management_endpoints import 
     PatchModelRequest,
     UpdateUsefulLinksRequest,
 )
+from litellm.types.proxy.management_endpoints.signup import self_signup_enabled_in_config
 from litellm.types.router import (
     SPECIAL_MODEL_INFO_PARAMS,
     Deployment,
@@ -2520,6 +2521,19 @@ class ModelManagementAuthChecks:
         )
 
     @staticmethod
+    def reject_team_model_write_on_self_signup(user_api_key_dict: UserAPIKeyAuth) -> None:
+        from litellm.proxy.proxy_server import general_settings_view
+
+        if user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN:
+            return
+        if not self_signup_enabled_in_config(general_settings_view()):
+            return
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "Only a proxy admin can add team models on this deployment"},
+        )
+
+    @staticmethod
     async def allow_team_model_action(
         model_params: Deployment | updateDeployment,
         user_api_key_dict: UserAPIKeyAuth,
@@ -2528,6 +2542,7 @@ class ModelManagementAuthChecks:
     ) -> Literal[True]:
         if model_params.model_info is None or model_params.model_info.team_id is None:
             return True
+        ModelManagementAuthChecks.reject_team_model_write_on_self_signup(user_api_key_dict)
         if model_params.model_info.team_id is not None and premium_user is not True:
             raise HTTPException(
                 status_code=403,
@@ -2661,6 +2676,8 @@ class ModelManagementAuthChecks:
 
         ## Check team model auth
         if model_params.model_info.team_id is not None:
+            if member_operation is not None:
+                ModelManagementAuthChecks.reject_team_model_write_on_self_signup(user_api_key_dict)
             team_obj_row: Final = await _repo_team_table(prisma_client).find_unique(
                 where={"team_id": model_params.model_info.team_id}
             )

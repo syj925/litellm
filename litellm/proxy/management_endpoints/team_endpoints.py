@@ -3188,6 +3188,53 @@ async def _validate_team_member_add_permissions(
             )
 
 
+def _member_matches(member: Member, user: "prisma_models.LiteLLM_UserTable") -> bool:
+    if member.user_id is not None:
+        return user.user_id == member.user_id
+    return member.user_email is not None and (user.user_email or "").lower() == member.user_email.lower()
+
+
+def _member_lookup(member: Member) -> Mapping[str, object]:
+    if member.user_id is not None:
+        return {"user_id": member.user_id}
+    return {"user_email": {"equals": member.user_email, "mode": "insensitive"}}
+
+
+def _belongs_to(user: "prisma_models.LiteLLM_UserTable", organization_id: str) -> bool:
+    return any(membership.organization_id == organization_id for membership in user.organization_memberships or ())
+
+
+async def _validate_members_in_team_organization(
+    user_api_key_dict: UserAPIKeyAuth,
+    complete_team_data: LiteLLM_TeamTable,
+    members: Sequence[Member],
+    prisma_client: PrismaClient,
+) -> None:
+    organization_id: Final = complete_team_data.organization_id
+    if user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN or organization_id is None:
+        return
+    identified: Final = tuple(member for member in members if member.user_id is not None or member.user_email)
+    users: Final = (
+        await UserRepository(prisma_client).table.find_many(
+            where={"OR": [_member_lookup(member) for member in identified]},
+            include={"organization_memberships": True},
+        )
+        if identified
+        else ()
+    )
+
+    def in_organization(member: Member) -> bool:
+        matches: Final = tuple(user for user in users if _member_matches(member, user))
+        return bool(matches) and all(_belongs_to(user, organization_id) for user in matches)
+
+    if len(identified) == len(members) and all(in_organization(member) for member in members):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail={"error": "You can only add members of this team's organization"},
+    )
+
+
 async def _process_team_members(
     data: TeamMemberAddRequest,
     complete_team_data: LiteLLM_TeamTable,
@@ -3771,6 +3818,12 @@ async def team_member_add(
     )
 
     requested_members: Final = tuple(data.member) if isinstance(data.member, list) else (data.member,)
+    await _validate_members_in_team_organization(
+        user_api_key_dict=user_api_key_dict,
+        complete_team_data=complete_team_data,
+        members=requested_members,
+        prisma_client=prisma_client,
+    )
     caller_supplied_user_ids = frozenset(member.user_id for member in requested_members if member.user_id is not None)
     existing_user_ids: Final = await _resolve_existing_member_user_ids(
         members=requested_members,

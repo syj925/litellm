@@ -39,7 +39,6 @@ from litellm.proxy.auth.auth_checks import (
     get_team_object,
     get_user_object,
 )
-from litellm.proxy.auth.auth_utils import enforce_batch_limits_are_admin_only
 from litellm.proxy.auth.password_policy import (
     validate_password_not_breached,
     validate_password_policy,
@@ -548,14 +547,15 @@ async def new_user(
     try:
         from litellm.proxy.proxy_server import _license_check, prisma_client
 
+        if (
+            not isinstance(user_api_key_dict, UserAPIKeyAuth)
+            or user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN
+        ):
+            raise HTTPException(status_code=403, detail={"error": "Only a proxy admin can create users"})
+
         if prisma_client is None:
             raise HTTPException(status_code=400, detail=CommonProxyErrors.db_not_connected_error.value)
 
-        if prisma_client is None:
-            raise HTTPException(
-                status_code=500,
-                detail=CommonProxyErrors.db_not_connected_error.value,
-            )
         validate_budget_duration(data.budget_duration)
 
         # Check for duplicate user_id or email
@@ -569,27 +569,6 @@ async def new_user(
                 status_code=403,
                 detail="License is over limit. Please contact support@berri.ai to upgrade your license.",
             )
-
-        # Only proxy admins can create administrative users
-        # Check if user_api_key_dict is actually a UserAPIKeyAuth instance (not a Depends object)
-        # This can happen when the function is called directly in tests
-        if (
-            data.user_role in [LitellmUserRoles.PROXY_ADMIN, LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY]
-            and isinstance(user_api_key_dict, UserAPIKeyAuth)
-            and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN
-        ):
-            raise HTTPException(
-                status_code=403,
-                detail=f"Only proxy admins can create administrative users (proxy_admin, proxy_admin_viewer). Attempted to create user with role: {data.user_role}. Your role: {user_api_key_dict.user_role}",
-            )
-
-        if data.auto_create_key and isinstance(user_api_key_dict, UserAPIKeyAuth):
-            enforce_batch_limits_are_admin_only(data, None, user_api_key_dict, "key")
-
-        check_permissions_caller_permission(
-            data=data,
-            user_api_key_dict=user_api_key_dict,
-        )
 
         data_json = data.json()
         data_json = _update_internal_new_user_params(data_json, data)

@@ -581,6 +581,60 @@ class TestModelManagementAuthChecks:
             )
         assert "403" in str(exc_info.value)
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("self_signup", "caller_role", "refused"),
+        [
+            ({"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}, "internal_user", True),
+            ({"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}, "proxy_admin", False),
+            ({"enabled": False}, "internal_user", False),
+        ],
+        ids=["team-admin-with-signup", "proxy-admin-with-signup", "team-admin-without-signup"],
+    )
+    @pytest.mark.parametrize("write", ["create", "update"])
+    async def test_only_a_proxy_admin_writes_team_models_when_self_signup_is_enabled(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        self_signup: dict[str, object],
+        caller_role: str,
+        refused: bool,
+        write: str,
+    ) -> None:
+        monkeypatch.setattr("litellm.proxy.proxy_server.general_settings", {"self_signup": self_signup})
+        caller = UserAPIKeyAuth(user_id="test_user", team_id="test_team", user_role=caller_role)
+        model_params = Deployment(
+            model_name="test_model",
+            litellm_params=LiteLLM_Params(model="openai/gpt-mini", api_base="http://10.0.0.5:8080"),
+            model_info={"team_id": "test_team"},
+        )
+
+        async def team_model_write() -> object:
+            if write == "create":
+                return await ModelManagementAuthChecks.can_user_make_model_call(
+                    model_params=model_params,
+                    user_api_key_dict=caller,
+                    prisma_client=MockPrismaClient(team_exists=True),
+                    premium_user=True,
+                    incoming_params={"model": "openai/gpt-mini", "api_base": "http://10.0.0.5:8080"},
+                    member_operation="create",
+                )
+            return await ModelManagementAuthChecks.allow_team_model_action(
+                model_params=model_params,
+                user_api_key_dict=caller,
+                prisma_client=MockPrismaClient(team_exists=True),
+                premium_user=True,
+            )
+
+        if not refused:
+            assert await team_model_write() is True
+            return
+        with pytest.raises(HTTPException) as exc_info:
+            await team_model_write()
+        assert (exc_info.value.status_code, exc_info.value.detail) == (
+            403,
+            {"error": "Only a proxy admin can add team models on this deployment"},
+        )
+
     def test_can_user_attach_credential_admin_success(self):
         result = ModelManagementAuthChecks.can_user_attach_credential(
             litellm_params=LiteLLM_Params(model="test_model", litellm_credential_name="shared-credential"),

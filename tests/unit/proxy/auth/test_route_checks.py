@@ -13,6 +13,7 @@ from litellm.proxy._types import (
     LiteLLM_UserTable,
     LiteLLMRoutes,
     LitellmUserRoles,
+    ProxyException,
     UserAPIKeyAuth,
 )
 from litellm.proxy.auth.auth_checks import _is_api_route_allowed
@@ -2998,6 +2999,44 @@ def _make_org_admin_user(org_id: str) -> LiteLLM_UserTable:
         user_role=LitellmUserRoles.INTERNAL_USER.value,
         organization_memberships=[membership],
     )
+
+
+def _org_admin_route_check(route: str, method: str = "POST") -> None:
+    request = MagicMock(spec=Request)
+    request.method = method
+    request.query_params = {}
+    RouteChecks.non_proxy_admin_allowed_routes_check(
+        user_obj=_make_org_admin_user("org-1"),
+        _user_role=LitellmUserRoles.INTERNAL_USER.value,
+        route=route,
+        request=request,
+        valid_token=UserAPIKeyAuth(user_id="org-admin-user", user_role=LitellmUserRoles.INTERNAL_USER.value),
+        request_data={"organization_id": "org-1"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("route", "method"),
+    [
+        ("/audit", "GET"),
+        ("/user/new", "POST"),
+        ("/user/delete", "POST"),
+        ("/organization/member_add", "POST"),
+        ("/jwt/key/mapping/list", "GET"),
+        ("/subscription_accounts/new", "POST"),
+    ],
+)
+def test_org_admin_naming_its_own_org_is_refused_proxy_wide_routes(route: str, method: str) -> None:
+    with pytest.raises(ProxyException) as exc_info:
+        _org_admin_route_check(route, method)
+
+    assert exc_info.value.code == "401"
+    assert f"Route={route}" in exc_info.value.message
+
+
+@pytest.mark.parametrize("route", ["/team/new", "/key/generate", "/organization/member_invite", "/organization/info"])
+def test_org_admin_naming_its_own_org_reaches_self_serve_routes(route: str) -> None:  # test-quality-ok: the gate's only success signal is not raising; the refused set is pinned beside it
+    _org_admin_route_check(route)
 
 
 def test_user_is_org_admin_with_organizations_list():

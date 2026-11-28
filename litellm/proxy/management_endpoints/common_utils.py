@@ -1,6 +1,8 @@
 import json
 import math
+import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Optional, Union
 
@@ -44,6 +46,7 @@ def validate_budget_duration(budget_duration: str | None, status_code: int = 400
 
 from litellm._logging import verbose_proxy_logger
 from litellm.caching import DualCache
+from litellm.constants import LITELLM_PROXY_ADMIN_NAME
 from litellm.proxy._types import (  # re-exported
     CommonProxyErrors,
     KeyRequestBase,
@@ -52,7 +55,6 @@ from litellm.proxy._types import (  # re-exported
     LiteLLM_OrganizationTable,
     LiteLLM_ProjectTable,
     LiteLLM_TeamTable,
-    LiteLLM_UserTable,
     LitellmUserRoles,
     NewProjectRequest,
     UpdateProjectRequest,
@@ -65,7 +67,9 @@ from litellm.proxy.utils import (  # noqa: F401  # legacy module exports
     _premium_user_check,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     premium_user_check,
 )
+from litellm.repositories.table_repositories import OrganizationMembershipRepository
 from litellm.repositories.team_repository import TeamRepository
+from litellm.repositories.user_repository import UserRepository
 from litellm.types.utils import BudgetConfig
 
 if TYPE_CHECKING:
@@ -384,146 +388,97 @@ async def user_has_admin_privileges(
 _user_has_admin_privileges: Final = user_has_admin_privileges
 
 
-def _org_admin_can_invite_user(
-    admin_user_obj: LiteLLM_UserTable,
-    target_user_obj: LiteLLM_UserTable,
+@dataclass(frozen=True, slots=True)
+class InviteTarget:
+    user_id: str
+    user_role: str | None
+    has_password: bool
+    sso_user_id: str | None
+    org_ids: frozenset[str]
+    team_org_ids: tuple[str | None, ...]
+
+
+_INVITABLE_ROLES: Final = frozenset(
+    {LitellmUserRoles.INTERNAL_USER.value, LitellmUserRoles.INTERNAL_USER_VIEW_ONLY.value}
+)
+
+
+def non_admin_may_invite(
+    inviter_admin_org_ids: frozenset[str], target: InviteTarget, admin_ids: frozenset[str]
 ) -> bool:
-    """
-    Check if an org admin can invite the target user.
-    Target user must be in at least one org where the admin has org admin role.
+    return (
+        not target.has_password
+        and target.sso_user_id is None
+        and target.user_role in _INVITABLE_ROLES
+        and target.user_id not in admin_ids
+        and bool(target.org_ids)
+        and target.org_ids <= inviter_admin_org_ids
+        and all(org_id is not None and org_id in inviter_admin_org_ids for org_id in target.team_org_ids)
+    )
 
-    Args:
-        admin_user_obj: The admin user's full object (from get_user_object)
-        target_user_obj: The target user's full object (from get_user_object)
 
-    Returns:
-        True if target user is in an org where admin has org admin role
-    """
-    if admin_user_obj.organization_memberships is None:
+def proxy_admin_user_ids(env: Mapping[str, str]) -> frozenset[str]:
+    return frozenset(user_id for user_id in (LITELLM_PROXY_ADMIN_NAME, env.get("PROXY_ADMIN_ID")) if user_id)
+
+
+async def admin_org_ids_of(user_id: str, prisma_client: "PrismaClient") -> frozenset[str]:
+    memberships: Final = await OrganizationMembershipRepository(prisma_client).table.find_many(
+        where={"user_id": user_id, "user_role": LitellmUserRoles.ORG_ADMIN.value}
+    )
+    return frozenset(membership.organization_id for membership in memberships)
+
+
+async def load_invite_target(user_id: str, prisma_client: "PrismaClient") -> InviteTarget | None:
+    user: Final = await UserRepository(prisma_client).table.find_unique(
+        where={"user_id": user_id}, include={"organization_memberships": True}
+    )
+    if user is None:
+        return None
+    teams: Final = (
+        await TeamRepository(prisma_client).table.find_many(where={"team_id": {"in": list(user.teams)}})
+        if user.teams
+        else ()
+    )
+    return InviteTarget(
+        user_id=user.user_id,
+        user_role=user.user_role,
+        has_password=user.password is not None,
+        sso_user_id=user.sso_user_id,
+        org_ids=frozenset(membership.organization_id for membership in user.organization_memberships or ()),
+        team_org_ids=tuple(team.organization_id for team in teams),
+    )
+
+
+async def non_admin_invite_allowed(inviter_user_id: str, target_user_id: str, prisma_client: "PrismaClient") -> bool:
+    target: Final = await load_invite_target(target_user_id, prisma_client)
+    if target is None:
         return False
-    admin_org_ids: Final = {
-        m.organization_id
-        for m in admin_user_obj.organization_memberships
-        if m.user_role == LitellmUserRoles.ORG_ADMIN.value
-    }
-    if not admin_org_ids:
-        return False
-    if target_user_obj.organization_memberships is None:
-        return False
-    target_org_ids: Final = {m.organization_id for m in target_user_obj.organization_memberships}
-    return bool(admin_org_ids & target_org_ids)
+    return non_admin_may_invite(
+        await admin_org_ids_of(inviter_user_id, prisma_client), target, proxy_admin_user_ids(os.environ)
+    )
 
 
-async def _team_admin_can_invite_user(
-    user_api_key_dict: UserAPIKeyAuth,
-    admin_user_obj: LiteLLM_UserTable,
-    target_user_obj: LiteLLM_UserTable,
-    prisma_client: "PrismaClient",
+async def invitation_still_permitted(
+    created_by: str, target_user_id: str, prisma_client: "PrismaClient", proxy_admin_name: str
 ) -> bool:
-    """
-    Check if a team admin can invite the target user.
-    Target user must be in at least one team where the admin has team admin role.
-
-    Args:
-        user_api_key_dict: The admin user's API key auth object
-        admin_user_obj: The admin user's full object (from get_user_object)
-        target_user_obj: The target user's full object (from get_user_object)
-        prisma_client: Prisma client for database operations
-
-    Returns:
-        True if target user is in a team where admin has team admin role
-    """
-    if not admin_user_obj.teams or len(admin_user_obj.teams) == 0:
-        return False
-    if not target_user_obj.teams or len(target_user_obj.teams) == 0:
-        return False
-
-    teams: Final = await TeamRepository(prisma_client).table.find_many(where={"team_id": {"in": admin_user_obj.teams}})
-    admin_team_ids: Final = [
-        team.team_id
-        for team in teams
-        if is_team_admin(
-            user_api_key_dict=user_api_key_dict,
-            team_obj=LiteLLM_TeamTable.model_validate(team.model_dump()),
-        )
-    ]
-    if not admin_team_ids:
-        return False
-    target_team_ids: Final = set(target_user_obj.teams)
-    return bool(set(admin_team_ids) & target_team_ids)
+    if created_by == proxy_admin_name:
+        return True
+    inviter: Final = await UserRepository(prisma_client).table.find_unique(where={"user_id": created_by})
+    if inviter is not None and inviter.user_role == LitellmUserRoles.PROXY_ADMIN.value:
+        return True
+    return await non_admin_invite_allowed(created_by, target_user_id, prisma_client)
 
 
 async def admin_can_invite_user(
     target_user_id: str,
     user_api_key_dict: UserAPIKeyAuth,
     prisma_client: Optional["PrismaClient"] = None,
-    user_api_key_cache: Optional["DualCache"] = None,
-    proxy_logging_obj: Optional["ProxyLogging"] = None,
 ) -> bool:
-    """
-    Check if the admin can create an invitation for the target user.
-    - Proxy admins: can invite any user
-    - Org admins: can only invite users in their org(s)
-    - Team admins: can only invite users in their team(s)
-
-    Uses get_user_object for caching of both admin and target user objects.
-
-    Args:
-        target_user_id: The user_id of the user to invite
-        user_api_key_dict: The admin user's API key auth object
-        prisma_client: Prisma client for database operations
-        user_api_key_cache: Cache for user API keys
-        proxy_logging_obj: Proxy logging object
-
-    Returns:
-        True if user can invite the target user
-    """
     if user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN:
         return True
-
     if prisma_client is None or user_api_key_dict.user_id is None:
         return False
-
-    from litellm.caching import DualCache as DualCacheImport
-    from litellm.proxy.auth.auth_checks import get_user_object
-
-    try:
-        cache: Final = user_api_key_cache or DualCacheImport()
-        admin_user_obj: Final = await get_user_object(
-            user_id=user_api_key_dict.user_id,
-            prisma_client=prisma_client,
-            user_api_key_cache=cache,
-            user_id_upsert=False,
-            proxy_logging_obj=proxy_logging_obj,
-        )
-        if admin_user_obj is None:
-            return False
-
-        target_user_obj: Final = await get_user_object(
-            user_id=target_user_id,
-            prisma_client=prisma_client,
-            user_api_key_cache=cache,
-            user_id_upsert=False,
-            proxy_logging_obj=proxy_logging_obj,
-        )
-        if target_user_obj is None:
-            return False
-
-        if _org_admin_can_invite_user(admin_user_obj, target_user_obj):
-            return True
-
-        if await _team_admin_can_invite_user(
-            user_api_key_dict=user_api_key_dict,
-            admin_user_obj=admin_user_obj,
-            target_user_obj=target_user_obj,
-            prisma_client=prisma_client,
-        ):
-            return True
-
-        return False
-    except Exception as e:
-        verbose_proxy_logger.debug("Error checking invite permission for user %s: %s", user_api_key_dict.user_id, e)
-        return False
+    return await non_admin_invite_allowed(user_api_key_dict.user_id, target_user_id, prisma_client)
 
 
 def set_object_metadata_field(

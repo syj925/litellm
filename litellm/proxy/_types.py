@@ -958,6 +958,7 @@ class LiteLLMRoutes(enum.Enum):
         # org memberships without the organization_role_based_access_check
         # that member_add / member_update trigger.
         "/organization/member_delete",
+        "/organization/member_invite",
     ]
 
     # Routes accessible by Admin Viewer (read-only admin access).
@@ -1055,8 +1056,24 @@ class LiteLLMRoutes(enum.Enum):
         + info_routes
     )
 
-    # All routes accesible by an Org Admin
-    org_admin_allowed_routes = org_admin_only_routes + management_routes + self_managed_routes + admin_viewer_routes
+    org_admin_self_serve_routes = (
+        "/organization/info",
+        "/organization/member_update",
+        "/organization/member_delete",
+        "/organization/member_invite",
+        "/team/new",
+        "/team/delete",
+        "/team/{team_id}",
+        "/team/block",
+        "/team/unblock",
+        "/user/list",
+        "/user/info",
+        "/user/available_roles",
+    )
+
+    org_admin_allowed_routes = (
+        list(org_admin_self_serve_routes) + internal_user_routes + self_managed_routes + info_routes
+    )
 
 
 class LiteLLMPromptInjectionParams(LiteLLMPydanticObjectBase):

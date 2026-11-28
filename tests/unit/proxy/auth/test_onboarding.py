@@ -9,7 +9,8 @@ Covers the security behavior of:
 """
 
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -49,6 +50,7 @@ def _make_invite(
     invite.is_accepted = is_accepted
     invite.expires_at = now - timedelta(days=1) if expired else now + timedelta(days=6)
     invite.accepted_at = now if claimed else None
+    invite.created_by = "default_user_id"
     return invite
 
 
@@ -290,6 +292,7 @@ async def test_claim_token_rejects_mismatched_user_id():
 
     assert exc_info.value.status_code == 401
     assert "does not match" in exc_info.value.detail["error"]
+    assert "user-123" not in exc_info.value.detail["error"]
 
 
 @pytest.mark.asyncio
@@ -651,6 +654,110 @@ async def test_claim_by_a_public_account_without_memberships_is_refused_and_rele
     release = prisma.db.litellm_invitationlink.update_many.call_args_list[-1].kwargs
     assert release["where"] == {"id": "invite-abc", "is_accepted": True}
     assert release["data"]["is_accepted"] is False
+
+
+def _prisma_for_invite_from(*, inviter_role: str, target_password: str | None) -> MagicMock:
+    from types import SimpleNamespace
+
+    invite = _make_invite(is_accepted=False)
+    invite.created_by = "inviter-1"
+    target = _make_user()
+    target.password = target_password
+    target.sso_user_id = None
+    target.teams = []
+    target.organization_memberships = [SimpleNamespace(organization_id="org-1")]
+    users = {"inviter-1": SimpleNamespace(user_id="inviter-1", user_role=inviter_role), "user-123": target}
+    memberships = (
+        SimpleNamespace(user_id="inviter-1", organization_id="org-1", user_role="org_admin"),
+        SimpleNamespace(user_id="user-123", organization_id="org-1", user_role="internal_user"),
+    )
+    prisma = _make_prisma(invite, target)
+    prisma.db.litellm_usertable.find_unique = AsyncMock(
+        side_effect=lambda where, include=None: users.get(where["user_id"])
+    )
+    prisma.db.litellm_organizationmembership.find_many = AsyncMock(
+        side_effect=lambda where: [m for m in memberships if all(getattr(m, k) == v for k, v in where.items())]
+    )
+    prisma.db.litellm_teamtable.find_many = AsyncMock(return_value=[])
+    return prisma
+
+
+@pytest.mark.asyncio
+async def test_claim_of_an_org_admin_invite_for_an_account_that_has_a_password_is_refused() -> None:
+    prisma = _prisma_for_invite_from(inviter_role="internal_user", target_password="scrypt:old-hash")
+    mock_generate_key = AsyncMock(return_value={"token": "sk-generated-key"})
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _claim(prisma, mock_generate_key)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == {"error": "This invitation link is no longer valid."}
+    prisma.db.litellm_usertable.update.assert_not_called()
+    prisma.db.litellm_invitationlink.update_many.assert_not_called()
+    mock_generate_key.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("inviter_role", "target_password"),
+    [("internal_user", None), ("proxy_admin", "scrypt:old-hash")],
+    ids=["org-admin-invites-fresh-teammate", "proxy-admin-resets-a-password"],
+)
+async def test_claim_of_a_still_permitted_invite_sets_the_password(
+    inviter_role: str, target_password: str | None
+) -> None:
+    prisma = _prisma_for_invite_from(inviter_role=inviter_role, target_password=target_password)
+
+    result = await _claim(prisma, AsyncMock(return_value={"token": "sk-generated-key"}))
+
+    assert jwt.decode(result["token"], "sk-test", algorithms=["HS256"])["key"] == "sk-generated-key"
+    prisma.db.litellm_usertable.update.assert_called_once()
+
+
+_NOON: Final = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+
+def _invite_expired_an_hour_ago_today() -> MagicMock:
+    invite = _make_invite(is_accepted=False)
+    invite.expires_at = _NOON - timedelta(hours=1)
+    return invite
+
+
+@pytest.mark.asyncio
+async def test_get_token_refuses_a_link_that_expired_earlier_the_same_day() -> None:
+    from litellm.proxy.proxy_server import onboarding
+
+    prisma = _make_prisma(_invite_expired_an_hour_ago_today(), _make_user())
+
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma),
+        patch("litellm.proxy.proxy_server.master_key", "sk-test"),
+        patch("litellm.utils.get_utc_datetime", return_value=_NOON),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await onboarding(invite_link="invite-abc", request=MagicMock())
+
+    assert exc_info.value.status_code == 401
+    assert "expired" in exc_info.value.detail["error"]
+
+
+@pytest.mark.asyncio
+async def test_claim_token_refuses_a_link_that_expired_earlier_the_same_day() -> None:
+    from litellm.proxy.proxy_server import claim_onboarding_link
+
+    prisma = _make_prisma(_invite_expired_an_hour_ago_today(), _make_user())
+    data = InvitationClaim(invitation_link="invite-abc", user_id="user-123", password="NewP@ssw0rd123")
+
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma),
+        patch("litellm.utils.get_utc_datetime", return_value=_NOON),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await claim_onboarding_link(data=data, request=_make_claim_request(_make_onboarding_token()))
+
+    assert exc_info.value.status_code == 401
+    assert "expired" in exc_info.value.detail["error"]
+    prisma.db.litellm_usertable.update.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

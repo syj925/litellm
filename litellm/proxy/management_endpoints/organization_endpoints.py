@@ -13,7 +13,9 @@ Endpoints for /organization operations
 
 #### ORGANIZATION MANAGEMENT ####
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -21,6 +23,7 @@ from typing import (
     Final,
     NamedTuple,
     Protocol,
+    assert_never,
     cast,  # noqa: TID251  # prisma types Json columns as fields.Json but reads back plain python values
     overload,
 )
@@ -32,6 +35,7 @@ from typing_extensions import ReadOnly, TypedDict
 
 from litellm._logging import verbose_proxy_logger
 from litellm._uuid import uuid
+from litellm.constants import LITELLM_PROXY_ADMIN_NAME
 from litellm.proxy._types import *
 from litellm.proxy.auth.auth_checks import (
     can_user_call_model,
@@ -39,6 +43,7 @@ from litellm.proxy.auth.auth_checks import (
     get_jwt_key_mapping_cache_keys_for_tokens,
     get_user_object,
 )
+from litellm.proxy.auth.signup_throttle import FixedWindowCounter, Refused, admit_org_invite, signup_counter
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.common_utils.auth_cache_invalidation_pubsub import evict_and_broadcast
 from litellm.proxy.common_utils.openai_error_payload import proxy_exception_for
@@ -67,6 +72,14 @@ from litellm.proxy.management_helpers.utils import (
     management_endpoint_wrapper,
 )
 from litellm.proxy.utils import PrismaClient, ProxyLogging
+from litellm.repositories.account_repository import (
+    AccountRepository,
+    EmailTaken,
+    NewOrgInvite,
+    OrgFull,
+    OrgInviteCreated,
+    OrgInviteStore,
+)
 from litellm.repositories.budget_repository import BudgetRepository
 from litellm.repositories.chunked_in import find_many_in
 from litellm.repositories.object_permission_repository import ObjectPermissionRepository
@@ -80,6 +93,7 @@ from litellm.repositories.verification_token_repository import (
 from litellm.types.proxy.management_endpoints.common_daily_activity import (
     SpendAnalyticsPaginatedResponse,
 )
+from litellm.types.proxy.management_endpoints.signup import MemberInviteRequest, MemberInviteResponse, invite_limits
 from litellm.utils import update_dictionary
 
 if TYPE_CHECKING:
@@ -1326,6 +1340,12 @@ async def organization_member_add(
     3. Add Internal User to the `LiteLLM_OrganizationMembership` table
     """
     try:
+        if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"error": "Use /organization/member_invite to add people to your organization"},
+            )
+
         from litellm.proxy.proxy_server import prisma_client
 
         if prisma_client is None:
@@ -1385,6 +1405,105 @@ async def organization_member_add(
         if isinstance(e, ProxyException):
             raise
         raise proxy_exception_for(e, default_status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from e
+
+
+LAST_ORG_ADMIN_MESSAGE: Final = "An organization needs at least one admin"
+
+
+async def _is_last_org_admin(prisma_client: PrismaClient, organization_id: str, user_id: str | None) -> bool:
+    admins: Final = await _table(OrganizationMembershipRepository(prisma_client)).find_many(
+        where={"organization_id": organization_id, "user_role": LitellmUserRoles.ORG_ADMIN.value}
+    )
+    admin_ids: Final = frozenset(admin.user_id for admin in admins)
+    return user_id in admin_ids and admin_ids <= {user_id}
+
+
+@dataclass(frozen=True, slots=True)
+class MemberInviteWiring:
+    invites: OrgInviteStore
+    counter: FixedWindowCounter
+    general_settings: Mapping[str, object]
+    verify_access: Callable[[str, UserAPIKeyAuth], Awaitable[None]]
+    clock: Callable[[], datetime]
+
+
+def get_member_invite_wiring() -> MemberInviteWiring:
+    from litellm.proxy.proxy_server import general_settings_view, prisma_client, redis_usage_cache
+
+    if prisma_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"error": CommonProxyErrors.db_not_connected_error.value},
+        )
+    connected_client: Final = prisma_client
+
+    async def verify_access(organization_id: str, caller: UserAPIKeyAuth) -> None:
+        await verify_org_access(organization_id, caller, connected_client)
+
+    return MemberInviteWiring(
+        invites=AccountRepository(connected_client),
+        counter=signup_counter(redis_usage_cache),
+        general_settings=general_settings_view(),
+        verify_access=verify_access,
+        clock=lambda: datetime.now(timezone.utc),
+    )
+
+
+def _member_invite_response(outcome: OrgInviteCreated | EmailTaken | OrgFull) -> MemberInviteResponse:
+    match outcome:
+        case OrgInviteCreated(user_id=user_id, invitation_id=invitation_id, expires_at=expires_at):
+            return MemberInviteResponse(user_id=user_id, invitation_id=invitation_id, expires_at=expires_at)
+        case EmailTaken():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": "This email already has an account and can't be invited"},
+            )
+        case OrgFull():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": "This organization has reached its member limit"},
+            )
+        case _:
+            assert_never(outcome)
+
+
+@router.post(
+    "/organization/member_invite",
+    tags=["organization management"],
+    dependencies=[Depends(user_api_key_auth)],
+    response_model=MemberInviteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def organization_member_invite(
+    data: MemberInviteRequest,
+    user_api_key_dict: Annotated[UserAPIKeyAuth, Depends(user_api_key_auth)],
+    wiring: Annotated[MemberInviteWiring, Depends(get_member_invite_wiring)],
+) -> MemberInviteResponse:
+    """
+    Create a passwordless account for a new teammate in an organization, plus an invitation link they use to set
+    a password. Only proxy admins and admins of the organization may call it. No email is sent: share the link
+    `<proxy>/ui/onboarding?invitation_id=<invitation_id>` with the invitee.
+    """
+    await wiring.verify_access(data.organization_id, user_api_key_dict)
+    limits: Final = invite_limits(wiring.general_settings)
+    admission: Final = await admit_org_invite(wiring.counter, data.organization_id, limits.max_invites_per_org_per_hour)
+    if isinstance(admission, Refused):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"error": "Too many invitations for this organization. Try again later."},
+            headers={"Retry-After": str(admission.retry_after)},
+        )
+    outcome: Final = await wiring.invites.create_org_invite(
+        NewOrgInvite(
+            organization_id=data.organization_id,
+            email=data.email,
+            role=data.role,
+            invited_by=user_api_key_dict.user_id or LITELLM_PROXY_ADMIN_NAME,
+            max_members=limits.max_members_per_org,
+            now=wiring.clock(),
+        )
+    )
+    return _member_invite_response(outcome)
 
 
 async def find_member_if_email(user_email: str, prisma_client: PrismaClient) -> LiteLLM_UserTable:
@@ -1503,6 +1622,14 @@ async def organization_member_update(
                     },
                 )
 
+        if (
+            data.role is not None
+            and data.role != LitellmUserRoles.ORG_ADMIN
+            and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN
+            and await _is_last_org_admin(prisma_client, data.organization_id, data.user_id)
+        ):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": LAST_ORG_ADMIN_MESSAGE})
+
         # Update member role
         if data.role is not None:
             await _table(OrganizationMembershipRepository(prisma_client)).update(
@@ -1595,6 +1722,11 @@ async def organization_member_delete(
         if data.user_email is not None and data.user_id is None:
             existing_user_email_row: Final = await find_member_if_email(data.user_email, prisma_client)
             data.user_id = existing_user_email_row.user_id
+
+        if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN and await _is_last_org_admin(
+            prisma_client, data.organization_id, data.user_id
+        ):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": LAST_ORG_ADMIN_MESSAGE})
 
         member_to_delete: Final = await _table(OrganizationMembershipRepository(prisma_client)).delete(
             where={

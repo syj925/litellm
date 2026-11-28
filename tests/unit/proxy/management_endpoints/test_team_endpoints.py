@@ -19417,3 +19417,99 @@ async def test_team_info_keeps_the_auth_label_for_a_caller_outside_the_team(monk
         )
 
     assert (exc_info.value.code, exc_info.value.type) == ("403", "auth_error")
+
+
+def _users_with_org_memberships(*users: tuple[str, str, tuple[str, ...]]) -> AsyncMock:
+    rows: Final = tuple(
+        SimpleNamespace(
+            user_id=user_id,
+            user_email=email,
+            organization_memberships=[SimpleNamespace(organization_id=org_id) for org_id in org_ids],
+        )
+        for user_id, email, org_ids in users
+    )
+
+    def matches(row: SimpleNamespace, lookup: Mapping[str, object]) -> bool:
+        email_lookup: Final = lookup.get("user_email")
+        if isinstance(email_lookup, Mapping):
+            return row.user_email.lower() == str(email_lookup["equals"]).lower()
+        return row.user_id == lookup["user_id"]
+
+    async def find_many(
+        where: Mapping[str, Sequence[Mapping[str, object]]], include: object = None
+    ) -> list[SimpleNamespace]:
+        return [row for row in rows if any(matches(row, lookup) for lookup in where["OR"])]
+
+    return AsyncMock(side_effect=find_many)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("member", "allowed"),
+    [
+        (Member(user_id="default_user_id", role="user"), False),
+        (Member(user_email="Outsider@Example.com", role="user"), False),
+        (Member(user_id="never-created", role="user"), False),
+        (Member(user_email="TEAMMATE@example.com", role="user"), True),
+        (Member(user_id="teammate", role="admin"), True),
+    ],
+    ids=["proxy-admin-outside-org", "outsider-by-email", "unknown-user", "org-member-by-email", "org-member-by-id"],
+)
+async def test_non_admin_can_only_add_members_of_the_teams_org(
+    monkeypatch: pytest.MonkeyPatch, member: Member, allowed: bool
+) -> None:
+    from litellm.proxy._types import TeamMemberAddRequest
+    from litellm.proxy.management_endpoints.team_endpoints import team_member_add
+
+    prisma_client: Final = AsyncMock()
+    prisma_client.db.litellm_usertable.find_many = _users_with_org_memberships(
+        ("default_user_id", "admin@example.com", ()),
+        ("outsider", "outsider@example.com", ("org-2",)),
+        ("teammate", "teammate@example.com", ("org-1",)),
+    )
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", prisma_client)
+    monkeypatch.setattr("litellm.proxy.proxy_server.premium_user", True)
+    monkeypatch.setattr("litellm.proxy.proxy_server.litellm_proxy_admin_name", "default_user_id")
+    team_row: Final = LiteLLM_TeamTable(team_id="team-1", organization_id="org-1", members_with_roles=[])
+    updated_team: Final = MagicMock()
+    updated_team.model_dump.return_value = {"team_id": "team-1", "members_with_roles": []}
+    add_members: Final = AsyncMock(return_value=(updated_team, [], []))
+
+    with (
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints.get_team_object",
+            new_callable=AsyncMock,
+            return_value=team_row,
+        ),
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints._validate_team_member_add_permissions",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints._validate_and_populate_member_user_info",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints._resolve_existing_member_user_ids",
+            new_callable=AsyncMock,
+            return_value=frozenset({"teammate"}),
+        ),
+        patch("litellm.proxy.management_endpoints.team_endpoints._add_team_members_to_team", add_members),
+        patch("litellm.proxy.management_endpoints.team_endpoints._schedule_team_member_add_audit_logs"),
+        patch("litellm.proxy.common_utils.auth_cache_invalidation_pubsub.evict_and_broadcast", AsyncMock()),
+    ):
+        add = team_member_add(
+            data=TeamMemberAddRequest(team_id="team-1", member=member),
+            user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
+        )
+        if allowed:
+            await add
+        else:
+            with pytest.raises(HTTPException) as exc_info:
+                await add
+            assert (exc_info.value.status_code, exc_info.value.detail) == (
+                403,
+                {"error": "You can only add members of this team's organization"},
+            )
+
+    assert add_members.await_count == (1 if allowed else 0)

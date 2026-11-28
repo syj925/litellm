@@ -69,8 +69,8 @@ class LitellmUserRoles(str, enum.Enum):
         ui_labels: Final = {
             "proxy_admin": "Admin (All Permissions)",
             "proxy_admin_viewer": "Admin (View Only)",
-            "internal_user": "Internal User (Create/Delete/View)",
-            "internal_user_viewer": "Internal User (View Only)",
+            "internal_user": "User (Create/Delete/View)",
+            "internal_user_viewer": "Viewer (View Only)",
             "team": "Team",
             "customer": "Customer",
         }

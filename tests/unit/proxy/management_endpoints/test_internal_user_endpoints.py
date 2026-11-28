@@ -913,7 +913,7 @@ async def test_new_user_license_over_limit(mocker):
     user_request = NewUserRequest(user_email="test@example.com", user_role="internal_user")
 
     # Mock user_api_key_dict
-    mock_user_api_key_dict = UserAPIKeyAuth(user_id="test_admin")
+    mock_user_api_key_dict = UserAPIKeyAuth(user_id="test_admin", user_role=LitellmUserRoles.PROXY_ADMIN)
 
     # Call new_user function and expect HTTPException
     with pytest.raises(ProxyException) as exc_info:
@@ -988,215 +988,34 @@ async def test_new_user_license_gate_counts_only_billable_users(mocker):
 
 
 @pytest.mark.asyncio
-async def test_new_user_non_admin_cannot_create_admin(mocker):
-    """
-    Test that non-admin users cannot create administrative users (PROXY_ADMIN or PROXY_ADMIN_VIEW_ONLY).
-    This prevents privilege escalation vulnerabilities.
-    """
+@pytest.mark.parametrize(
+    "caller_role",
+    [
+        LitellmUserRoles.INTERNAL_USER,
+        LitellmUserRoles.INTERNAL_USER_VIEW_ONLY,
+        LitellmUserRoles.ORG_ADMIN,
+        LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY,
+    ],
+)
+@pytest.mark.parametrize("requested_role", [LitellmUserRoles.INTERNAL_USER, LitellmUserRoles.PROXY_ADMIN])
+async def test_new_user_is_refused_for_every_caller_but_a_proxy_admin(mocker, caller_role, requested_role):
     from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
 
-    # Mock the prisma client
-    mock_prisma_client = mocker.MagicMock()
-
-    # Setup the mock count response (under license limit)
-    async def mock_count(*args, **kwargs):
-        return 5  # Low user count, under limit
-
-    mock_prisma_client.db.litellm_usertable.count = mock_count
-
-    # Mock duplicate checks to pass
-    async def mock_check_duplicate_user_email(*args, **kwargs):
-        return None  # No duplicate found
-
-    async def mock_check_duplicate_user_id(*args, **kwargs):
-        return None  # No duplicate found
-
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_email",
-        mock_check_duplicate_user_email,
-    )
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_id",
-        mock_check_duplicate_user_id,
-    )
-
-    # Mock the license check to return False (under limit)
-    mock_license_check = mocker.MagicMock()
-    mock_license_check.is_over_limit.return_value = False
-
-    # Patch the imports in the endpoint
-    mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
-    mocker.patch("litellm.proxy.proxy_server._license_check", mock_license_check)
-
-    # Test Case 1: INTERNAL_USER trying to create PROXY_ADMIN
-    user_request = NewUserRequest(user_email="admin@example.com", user_role=LitellmUserRoles.PROXY_ADMIN)
-
-    # Mock user_api_key_dict with non-admin role
-    mock_user_api_key_dict = UserAPIKeyAuth(user_id="test_internal_user", user_role=LitellmUserRoles.INTERNAL_USER)
-
-    # Call new_user function and expect ProxyException
-    with pytest.raises(ProxyException) as exc_info:
-        await new_user(data=user_request, user_api_key_dict=mock_user_api_key_dict)
-
-    # Verify the exception details
-    assert exc_info.value.code == 403 or exc_info.value.code == "403"
-    assert "Only proxy admins can create administrative users" in str(exc_info.value.message)
-    assert "proxy_admin" in str(exc_info.value.message)
-    assert "proxy_admin_viewer" in str(exc_info.value.message)
-    assert str(LitellmUserRoles.PROXY_ADMIN) in str(exc_info.value.message)
-    assert str(LitellmUserRoles.INTERNAL_USER) in str(exc_info.value.message)
-
-    # Test Case 2: INTERNAL_USER trying to create PROXY_ADMIN_VIEW_ONLY
-    user_request_viewer = NewUserRequest(
-        user_email="admin_viewer@example.com",
-        user_role=LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY,
-    )
-
-    with pytest.raises(ProxyException) as exc_info2:
-        await new_user(data=user_request_viewer, user_api_key_dict=mock_user_api_key_dict)
-
-    # Verify the exception details
-    assert exc_info2.value.code == 403 or exc_info2.value.code == "403"
-    assert "Only proxy admins can create administrative users" in str(exc_info2.value.message)
-    assert str(LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY) in str(exc_info2.value.message)
-
-
-@pytest.mark.asyncio
-async def test_new_user_non_admin_permissions_non_empty_rejected(mocker):
-    """`new_user` rejects a non-admin when `permissions` is present in the
-    request body. `/user/new` propagates the value into the auto-created
-    key via `generate_key_helper_fn`."""
-    from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
-
-    mock_prisma_client = mocker.MagicMock()
-
-    async def mock_count(*args, **kwargs):
-        return 5
-
-    mock_prisma_client.db.litellm_usertable.count = mock_count
-
-    async def mock_check(*_args, **_kwargs):
-        return None
-
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_email",
-        mock_check,
-    )
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_id",
-        mock_check,
-    )
-    mock_license_check = mocker.MagicMock()
-    mock_license_check.is_over_limit.return_value = False
-    mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
-    mocker.patch("litellm.proxy.proxy_server._license_check", mock_license_check)
-
-    data = NewUserRequest(
-        user_email="alice@example.com",
-        user_role=LitellmUserRoles.INTERNAL_USER,
-        permissions={"get_spend_routes": True},
-    )
-    caller = UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.ORG_ADMIN)
-
-    with pytest.raises(ProxyException) as exc_info:
-        await new_user(data=data, user_api_key_dict=caller)
-    assert str(exc_info.value.code) == "403"
-    assert "permissions" in str(exc_info.value.message)
-
-
-@pytest.mark.asyncio
-async def test_new_user_non_admin_permissions_explicit_empty_rejected(mocker):
-    """`new_user` rejects a non-admin when `permissions` is present as
-    `{}` in the request body. The value matches the model default but
-    `model_fields_set` distinguishes the two."""
-    from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
-
-    mock_prisma_client = mocker.MagicMock()
-
-    async def mock_count(*args, **kwargs):
-        return 5
-
-    mock_prisma_client.db.litellm_usertable.count = mock_count
-
-    async def mock_check(*_args, **_kwargs):
-        return None
-
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_email",
-        mock_check,
-    )
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_id",
-        mock_check,
-    )
-    mock_license_check = mocker.MagicMock()
-    mock_license_check.is_over_limit.return_value = False
-    mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
-    mocker.patch("litellm.proxy.proxy_server._license_check", mock_license_check)
-
-    data = NewUserRequest(
-        user_email="alice@example.com",
-        user_role=LitellmUserRoles.INTERNAL_USER,
-        permissions={},
-    )
-    assert "permissions" in data.model_fields_set
-    caller = UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.ORG_ADMIN)
-
-    with pytest.raises(ProxyException) as exc_info:
-        await new_user(data=data, user_api_key_dict=caller)
-    assert str(exc_info.value.code) == "403"
-    assert "permissions" in str(exc_info.value.message)
-
-
-@pytest.mark.asyncio
-async def test_new_user_non_admin_omits_permissions_succeeds(mocker):
-    """`new_user` does not fire the permissions gate when `permissions`
-    is absent from the request body. The model-level default `{}` is not
-    in `model_fields_set`."""
-    from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
-
-    mock_prisma_client = mocker.MagicMock()
-
-    async def mock_count(*args, **kwargs):
-        return 5
-
-    mock_prisma_client.db.litellm_usertable.count = mock_count
-
-    async def mock_check(*_args, **_kwargs):
-        return None
-
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_email",
-        mock_check,
-    )
-    mocker.patch(
-        "litellm.proxy.management_endpoints.internal_user_endpoints._check_duplicate_user_id",
-        mock_check,
-    )
-    mock_license_check = mocker.MagicMock()
-    mock_license_check.is_over_limit.return_value = False
-    mocker.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
-    mocker.patch("litellm.proxy.proxy_server._license_check", mock_license_check)
-
-    stub_response = {"user_id": "alice", "key": "sk-alice", "expires": None}
-
-    async def stub_helper(**_kwargs):
-        return stub_response
-
-    mocker.patch(
+    mocker.patch("litellm.proxy.proxy_server.prisma_client", mocker.MagicMock())
+    key_gen = mocker.patch(
         "litellm.proxy.management_endpoints.internal_user_endpoints.generate_key_helper_fn",
-        stub_helper,
+        new=mocker.AsyncMock(return_value={"user_id": "alice", "key": "sk-alice", "expires": None}),
     )
 
-    data = NewUserRequest(
-        user_email="alice@example.com",
-        user_role=LitellmUserRoles.INTERNAL_USER,
-    )
-    assert "permissions" not in data.model_fields_set
-    caller = UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.ORG_ADMIN)
+    with pytest.raises(ProxyException) as exc_info:
+        await new_user(
+            data=NewUserRequest(user_email="alice@example.com", user_role=requested_role, organizations=["org-1"]),
+            user_api_key_dict=UserAPIKeyAuth(user_id="caller", user_role=caller_role),
+        )
 
-    result = await new_user(data=data, user_api_key_dict=caller)
-    assert result is not None
+    assert str(exc_info.value.code) == "403"
+    assert "Only a proxy admin can create users" in str(exc_info.value.message)
+    key_gen.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -1252,7 +1071,7 @@ async def test_new_user_admin_can_set_permissions(mocker):
     "limit_key",
     ["max_batch_file_records", "max_batch_file_uploads_per_day", "max_file_downloads_per_minute"],
 )
-async def test_new_user_only_proxy_admin_sets_batch_limits_on_the_created_key(mocker, limit_key):
+async def test_new_user_by_proxy_admin_passes_batch_limits_to_the_created_key(mocker, limit_key):
     from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
 
     mock_prisma_client = mocker.MagicMock()
@@ -1288,26 +1107,18 @@ async def test_new_user_only_proxy_admin_sets_batch_limits_on_the_created_key(mo
         "litellm.proxy.management_endpoints.internal_user_endpoints.generate_key_helper_fn",
         stub_helper,
     )
-    org_admin = UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.ORG_ADMIN)
     admin = UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN)
 
-    def request(auto_create_key: bool) -> NewUserRequest:
-        return NewUserRequest(
+    await new_user(
+        data=NewUserRequest(
             user_email="alice@example.com",
             user_role=LitellmUserRoles.INTERNAL_USER,
             metadata={limit_key: 1000},
-            auto_create_key=auto_create_key,
-        )
-
-    with pytest.raises(ProxyException) as exc_info:
-        await new_user(data=request(auto_create_key=True), user_api_key_dict=org_admin)
-    assert str(exc_info.value.code) == "403"
-    assert f"Only proxy admins can set {limit_key} on a key" in str(exc_info.value.message)
-    assert created_with == []
-
-    await new_user(data=request(auto_create_key=False), user_api_key_dict=org_admin)
-    await new_user(data=request(auto_create_key=True), user_api_key_dict=admin)
-    assert [call["metadata"] for call in created_with] == [{limit_key: 1000}, {limit_key: 1000}]
+            auto_create_key=True,
+        ),
+        user_api_key_dict=admin,
+    )
+    assert [call["metadata"] for call in created_with] == [{limit_key: 1000}]
 
 
 @pytest.mark.asyncio
@@ -1608,7 +1419,7 @@ async def test_new_user_default_teams_flow(mocker):
         user_request = NewUserRequest(user_email="test@example.com", user_role="internal_user")
 
         # Mock user_api_key_dict
-        mock_user_api_key_dict = UserAPIKeyAuth(user_id="test_admin")
+        mock_user_api_key_dict = UserAPIKeyAuth(user_id="test_admin", user_role=LitellmUserRoles.PROXY_ADMIN)
 
         # Call new_user function
         response = await new_user(data=user_request, user_api_key_dict=mock_user_api_key_dict)

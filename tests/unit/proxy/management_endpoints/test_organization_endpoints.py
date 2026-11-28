@@ -1,7 +1,9 @@
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
 from types import MappingProxyType, SimpleNamespace
-from typing import Final, Mapping, Optional, cast
+from typing import TYPE_CHECKING, Final, Mapping, Optional, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -13,6 +15,11 @@ from tests.unit.proxy.management_endpoints.jwt_key_mapping_doubles import (
     CascadingJWTMappingTable,
     JWTMappingRow,
 )
+
+if TYPE_CHECKING:
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.management_endpoints.organization_endpoints import MemberInviteWiring
+    from litellm.types.proxy.management_endpoints.signup import MemberInviteRequest
 
 
 @pytest.mark.asyncio
@@ -1697,3 +1704,333 @@ def test_organization_info_response_keeps_budget_reset_at():
     )
 
     assert response.model_dump()["litellm_budget_table"]["budget_reset_at"] == reset_at
+
+
+@pytest.mark.asyncio
+async def test_organization_member_add_by_an_org_admin_is_refused_before_any_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy._types import (
+        LitellmUserRoles,
+        OrganizationMemberAddRequest,
+        OrgMember,
+        ProxyException,
+        UserAPIKeyAuth,
+    )
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_add
+
+    prisma: Final = MagicMock()
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", prisma)
+
+    with pytest.raises(ProxyException) as exc_info:
+        await organization_member_add(
+            data=OrganizationMemberAddRequest(
+                organization_id="org-1", member=OrgMember(role="internal_user", user_id="default_user_id")
+            ),
+            http_request=MagicMock(),
+            user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
+        )
+
+    assert exc_info.value.code == "403"
+    assert "Use /organization/member_invite to add people to your organization" in exc_info.value.message
+    prisma.db.litellm_organizationtable.find_unique.assert_not_called()
+    prisma.db.litellm_organizationmembership.create.assert_not_called()
+
+
+_INVITE_NOW: Final = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+_INVITE_LIMITS: Final = {"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}
+
+
+def _invite_wiring(
+    db_client: object,
+    *,
+    verify_access: "Callable[[str, UserAPIKeyAuth], Awaitable[None]] | None" = None,
+    max_members_per_org: int = 10,
+    max_invites_per_org_per_hour: int = 20,
+) -> "MemberInviteWiring":
+    from litellm.caching.in_memory_cache import InMemoryCache
+    from litellm.proxy.auth.signup_throttle import FixedWindowCounter
+    from litellm.proxy.management_endpoints.organization_endpoints import MemberInviteWiring
+    from litellm.repositories.account_repository import AccountRepository
+
+    async def allow(organization_id: str, caller: "UserAPIKeyAuth") -> None:
+        return None
+
+    return MemberInviteWiring(
+        invites=AccountRepository(db_client),
+        counter=FixedWindowCounter(redis_cache=None, local=InMemoryCache()),
+        general_settings={
+            "self_signup": {
+                **_INVITE_LIMITS,
+                "max_members_per_org": max_members_per_org,
+                "max_invites_per_org_per_hour": max_invites_per_org_per_hour,
+            }
+        },
+        verify_access=verify_access or allow,
+        clock=lambda: _INVITE_NOW,
+    )
+
+
+def _org_admin_caller() -> "UserAPIKeyAuth":
+    from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth
+
+    return UserAPIKeyAuth(user_id="owner-1", user_role=LitellmUserRoles.INTERNAL_USER)
+
+
+def _invite_request(email: str = "Bob@Example.com", role: str = "member") -> "MemberInviteRequest":
+    from litellm.types.proxy.management_endpoints.signup import MemberInviteRequest
+
+    return MemberInviteRequest.model_validate({"organization_id": "org-1", "email": email, "role": role})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "user_role", "membership_role"),
+    [
+        ("admin", "internal_user", "org_admin"),
+        ("member", "internal_user", "internal_user"),
+        ("viewer", "internal_user_viewer", "internal_user_viewer"),
+    ],
+)
+async def test_member_invite_creates_the_account_membership_and_link(
+    role: str, user_role: str, membership_role: str
+) -> None:
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_invite
+    from tests.unit.repositories.test_account_repository import FakePrismaClient
+
+    client: Final = FakePrismaClient()
+
+    response = await organization_member_invite(
+        data=_invite_request(role=role), user_api_key_dict=_org_admin_caller(), wiring=_invite_wiring(client)
+    )
+
+    (user,) = client.db.litellm_usertable.rows
+    (membership,) = client.db.litellm_organizationmembership.rows
+    (link,) = client.db.litellm_invitationlink.rows
+    assert (user["user_email"], user["user_role"], user["organization_id"]) == ("bob@example.com", user_role, "org-1")
+    assert "password" not in user
+    assert json.loads(str(user["metadata"])) == {"account_origin": "org_invite"}
+    assert (membership["user_id"], membership["organization_id"], membership["user_role"]) == (
+        user["user_id"],
+        "org-1",
+        membership_role,
+    )
+    assert (link["user_id"], link["created_by"], link["expires_at"]) == (
+        user["user_id"],
+        "owner-1",
+        _INVITE_NOW + timedelta(days=7),
+    )
+    assert (response.user_id, response.invitation_id, response.expires_at) == (
+        user["user_id"],
+        link["id"],
+        link["expires_at"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_member_invite_for_a_registered_email_is_a_conflict_and_leaves_that_account_out_of_the_org() -> None:
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_invite
+    from tests.unit.repositories.test_account_repository import FakeDb, FakePrismaClient, FakeTable
+
+    client: Final = FakePrismaClient(
+        db=FakeDb(litellm_usertable=FakeTable(rows=({"user_id": "existing", "user_email": "bob@example.com"},)))
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await organization_member_invite(
+            data=_invite_request(email="BOB@example.com"),
+            user_api_key_dict=_org_admin_caller(),
+            wiring=_invite_wiring(client),
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == {"error": "This email already has an account and can't be invited"}
+    assert client.db.litellm_organizationmembership.rows == ()
+    assert client.db.litellm_invitationlink.rows == ()
+
+
+@pytest.mark.asyncio
+async def test_member_invite_by_someone_who_does_not_administer_the_org_is_forbidden(
+    patched_org_prisma: MagicMock,
+) -> None:
+    import dataclasses
+
+    from litellm.proxy.management_endpoints.organization_endpoints import (
+        get_member_invite_wiring,
+        organization_member_invite,
+    )
+    from tests.unit.repositories.test_account_repository import FakePrismaClient
+
+    client: Final = FakePrismaClient()
+    wiring: Final = dataclasses.replace(
+        get_member_invite_wiring(), invites=_invite_wiring(client).invites, general_settings={}
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await organization_member_invite(data=_invite_request(), user_api_key_dict=_org_admin_caller(), wiring=wiring)
+
+    assert exc_info.value.status_code == 403
+    assert client.db.litellm_usertable.rows == ()
+
+
+@pytest.mark.asyncio
+async def test_member_invite_stops_at_the_org_member_limit() -> None:
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_invite
+    from tests.unit.repositories.test_account_repository import FakeDb, FakePrismaClient, FakeTable
+
+    client: Final = FakePrismaClient(
+        db=FakeDb(
+            litellm_organizationmembership=FakeTable(rows=({"user_id": "owner-1", "organization_id": "org-1"},))
+        )
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await organization_member_invite(
+            data=_invite_request(),
+            user_api_key_dict=_org_admin_caller(),
+            wiring=_invite_wiring(client, max_members_per_org=1),
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == {"error": "This organization has reached its member limit"}
+    assert client.db.litellm_usertable.rows == ()
+
+
+@pytest.mark.asyncio
+async def test_member_invite_is_throttled_per_org() -> None:
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_invite
+    from tests.unit.repositories.test_account_repository import FakePrismaClient
+
+    client: Final = FakePrismaClient()
+    wiring: Final = _invite_wiring(client, max_invites_per_org_per_hour=1)
+    await organization_member_invite(
+        data=_invite_request(email="first@example.com"), user_api_key_dict=_org_admin_caller(), wiring=wiring
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await organization_member_invite(
+            data=_invite_request(email="second@example.com"), user_api_key_dict=_org_admin_caller(), wiring=wiring
+        )
+
+    assert exc_info.value.status_code == 429
+    assert int(exc_info.value.headers["Retry-After"]) > 0
+    assert [row["user_email"] for row in client.db.litellm_usertable.rows] == ["first@example.com"]
+
+
+def _org_admin_member_db(admin_ids: tuple[str, ...]) -> SimpleNamespace:
+    memberships = tuple(
+        SimpleNamespace(user_id=user_id, organization_id="org-1", user_role="org_admin", budget_id=None)
+        for user_id in admin_ids
+    )
+
+    async def find_many(where: Mapping[str, object]) -> list[SimpleNamespace]:
+        return [m for m in memberships if all(getattr(m, k) == v for k, v in where.items())]
+
+    async def find_unique(where: Mapping[str, Mapping[str, str]], include: object = None) -> MagicMock | None:
+        key = where["user_id_organization_id"]
+        found = next((m for m in memberships if m.user_id == key["user_id"]), None)
+        if found is None:
+            return None
+        row = MagicMock()
+        row.budget_id = None
+        row.model_dump.return_value = {
+            "user_id": found.user_id,
+            "organization_id": "org-1",
+            "user_role": found.user_role,
+            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+        }
+        return row
+
+    return SimpleNamespace(
+        db=SimpleNamespace(
+            litellm_organizationtable=SimpleNamespace(find_unique=AsyncMock(return_value=SimpleNamespace())),
+            litellm_organizationmembership=SimpleNamespace(
+                find_many=find_many, find_unique=find_unique, update=AsyncMock(), delete=AsyncMock()
+            ),
+            litellm_usertable=SimpleNamespace(
+                find_unique=AsyncMock(return_value=SimpleNamespace(user_role="internal_user"))
+            ),
+        )
+    )
+
+
+@pytest.fixture
+def org_admin_of_org_1(monkeypatch: pytest.MonkeyPatch) -> "UserAPIKeyAuth":
+    from litellm.proxy._types import LiteLLM_OrganizationMembershipTable, LiteLLM_UserTable
+
+    owner = LiteLLM_UserTable(
+        user_id="owner-1",
+        user_role="internal_user",
+        organization_memberships=[
+            LiteLLM_OrganizationMembershipTable(
+                user_id="owner-1",
+                organization_id="org-1",
+                user_role="org_admin",
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "litellm.proxy.management_endpoints.organization_endpoints.get_user_object", AsyncMock(return_value=owner)
+    )
+    monkeypatch.setattr("litellm.proxy.proxy_server.user_api_key_cache", MagicMock())
+    monkeypatch.setattr("litellm.proxy.proxy_server.proxy_logging_obj", MagicMock())
+    return _org_admin_caller()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("admin_ids", "refused"), [(("owner-1",), True), (("owner-1", "owner-2"), False)])
+async def test_the_last_org_admin_cannot_remove_themselves(
+    monkeypatch: pytest.MonkeyPatch, org_admin_of_org_1: "UserAPIKeyAuth", admin_ids: tuple[str, ...], refused: bool
+) -> None:
+    from litellm.proxy._types import OrganizationMemberDeleteRequest
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_delete
+
+    db: Final = _org_admin_member_db(admin_ids)
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", db)
+    delete_member = organization_member_delete(
+        data=OrganizationMemberDeleteRequest(organization_id="org-1", user_id="owner-1"),
+        user_api_key_dict=org_admin_of_org_1,
+    )
+
+    if refused:
+        with pytest.raises(HTTPException) as exc_info:
+            await delete_member
+        assert (exc_info.value.status_code, exc_info.value.detail) == (
+            400,
+            {"error": "An organization needs at least one admin"},
+        )
+        db.db.litellm_organizationmembership.delete.assert_not_called()
+    else:
+        await delete_member
+        db.db.litellm_organizationmembership.delete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("admin_ids", "refused"), [(("owner-1",), True), (("owner-1", "owner-2"), False)])
+async def test_the_last_org_admin_cannot_be_demoted(
+    monkeypatch: pytest.MonkeyPatch, org_admin_of_org_1: "UserAPIKeyAuth", admin_ids: tuple[str, ...], refused: bool
+) -> None:
+    from litellm.proxy._types import OrganizationMemberUpdateRequest
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_update
+
+    db: Final = _org_admin_member_db(admin_ids)
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", db)
+    demote = organization_member_update(
+        data=OrganizationMemberUpdateRequest(organization_id="org-1", user_id="owner-1", role="internal_user"),
+        user_api_key_dict=org_admin_of_org_1,
+    )
+
+    if refused:
+        with pytest.raises(HTTPException) as exc_info:
+            await demote
+        assert (exc_info.value.status_code, exc_info.value.detail) == (
+            400,
+            {"error": "An organization needs at least one admin"},
+        )
+        db.db.litellm_organizationmembership.update.assert_not_called()
+    else:
+        await demote
+        db.db.litellm_organizationmembership.update.assert_awaited_once()

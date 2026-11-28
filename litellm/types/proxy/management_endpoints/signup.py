@@ -8,6 +8,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, Typ
 from litellm._logging import verbose_proxy_logger
 from litellm.litellm_core_utils.duration_parser import duration_in_seconds
 
+DEFAULT_MAX_MEMBERS_PER_ORG: Final = 10
+DEFAULT_MAX_INVITES_PER_ORG_PER_HOUR: Final = 20
+
 
 def _parseable_duration(duration: str) -> str:
     _ = duration_in_seconds(duration)
@@ -30,8 +33,8 @@ class SelfSignupOn(BaseModel):
     budget_duration: Annotated[str, AfterValidator(_parseable_duration)] | None = None
     max_attempts_per_source_per_hour: int = Field(default=5, ge=1)
     max_signups_per_hour: int = Field(default=30, ge=1)
-    max_members_per_org: int = Field(default=10, ge=1)
-    max_invites_per_org_per_hour: int = Field(default=20, ge=1)
+    max_members_per_org: int = Field(default=DEFAULT_MAX_MEMBERS_PER_ORG, ge=1)
+    max_invites_per_org_per_hour: int = Field(default=DEFAULT_MAX_INVITES_PER_ORG_PER_HOUR, ge=1)
     allow_insecure_http: bool = False
 
 
@@ -59,6 +62,25 @@ def read_self_signup_settings(
 
 def self_signup_enabled_in_config(general_settings: Mapping[str, object]) -> bool:
     return isinstance(read_self_signup_settings(general_settings), SelfSignupOn)
+
+
+@dataclass(frozen=True, slots=True)
+class InviteLimits:
+    max_members_per_org: int
+    max_invites_per_org_per_hour: int
+
+
+def invite_limits(general_settings: Mapping[str, object]) -> InviteLimits:
+    settings: Final = read_self_signup_settings(general_settings)
+    if isinstance(settings, SelfSignupOn):
+        return InviteLimits(
+            max_members_per_org=settings.max_members_per_org,
+            max_invites_per_org_per_hour=settings.max_invites_per_org_per_hour,
+        )
+    return InviteLimits(
+        max_members_per_org=DEFAULT_MAX_MEMBERS_PER_ORG,
+        max_invites_per_org_per_hour=DEFAULT_MAX_INVITES_PER_ORG_PER_HOUR,
+    )
 
 
 NormalizedEmail: TypeAlias = Annotated[EmailStr, Field(max_length=254), AfterValidator(str.lower)]

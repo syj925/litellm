@@ -88,12 +88,14 @@ def invite_role_grant(role: InviteRole) -> RoleGrant:
             assert_never(role)
 
 
-class AccountStore(Protocol):
+class OrgInviteStore(Protocol):
+    async def create_org_invite(self, invite: NewOrgInvite) -> OrgInviteCreated | EmailTaken | OrgFull: ...
+
+
+class AccountStore(OrgInviteStore, Protocol):
     async def email_exists(self, email: str) -> bool: ...
 
     async def create_self_signup_account(self, account: NewSelfSignupAccount) -> SelfSignupAccount | EmailTaken: ...
-
-    async def create_org_invite(self, invite: NewOrgInvite) -> OrgInviteCreated | EmailTaken | OrgFull: ...
 
 
 class _AccountTransaction(Protocol):

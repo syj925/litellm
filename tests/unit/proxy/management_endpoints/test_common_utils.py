@@ -7,6 +7,7 @@ enterprise (premium) license check, but should still be applied so that
 users can intentionally clear previously-set fields.
 """
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Final
@@ -27,11 +28,11 @@ from litellm.proxy._types import (
     UserAPIKeyAuth,
 )
 from litellm.proxy.management_endpoints.common_utils import (
+    InviteTarget,
     _has_non_empty_value,
-    _org_admin_can_invite_user,
-    _team_admin_can_invite_user,
     admin_can_invite_user,
     check_require_trace_id_caller_permission,
+    non_admin_may_invite,
     set_object_metadata_field,
     update_metadata_fields,
     user_api_key_has_admin_view,
@@ -363,125 +364,6 @@ def test_published_enterprise_import_of_team_admin_check_still_answers():
     assert _is_user_team_admin(UserAPIKeyAuth(user_id="outsider"), team) is False
 
 
-class TestOrgAdminCanInviteUser:
-    """Tests for _org_admin_can_invite_user function."""
-
-    def _make_membership(self, org_id: str, user_role: str):
-        now = datetime.now(timezone.utc)
-        return LiteLLM_OrganizationMembershipTable(
-            user_id="u",
-            organization_id=org_id,
-            user_role=user_role,
-            created_at=now,
-            updated_at=now,
-        )
-
-    @pytest.mark.parametrize(
-        "admin_orgs,target_orgs,expected",
-        [
-            (["org1"], ["org1"], True),
-            (["org1", "org2"], ["org2"], True),
-            (["org1"], ["org2"], False),
-            ([], ["org1"], False),
-            (["org1"], [], False),
-        ],
-    )
-    def test_org_admin_can_invite_user_parametrized(
-        self, admin_orgs, target_orgs, expected
-    ):
-        """Parametrized test: can invite when target is in org where admin has ORG_ADMIN role."""
-        admin_user = LiteLLM_UserTable(
-            user_id="admin",
-            organization_memberships=[
-                self._make_membership(oid, LitellmUserRoles.ORG_ADMIN.value)
-                for oid in admin_orgs
-            ],
-        )
-        target_user = LiteLLM_UserTable(
-            user_id="target",
-            organization_memberships=[
-                self._make_membership(oid, LitellmUserRoles.INTERNAL_USER.value)
-                for oid in target_orgs
-            ],
-        )
-        assert _org_admin_can_invite_user(admin_user, target_user) == expected
-
-    def test_org_admin_can_invite_user_no_shared_org(self):
-        """Test returns False when admin has no org admin role."""
-        admin_user = LiteLLM_UserTable(
-            user_id="admin",
-            organization_memberships=[
-                self._make_membership("org1", LitellmUserRoles.INTERNAL_USER.value),
-            ],
-        )
-        target_user = LiteLLM_UserTable(
-            user_id="target",
-            organization_memberships=[
-                self._make_membership("org1", LitellmUserRoles.INTERNAL_USER.value),
-            ],
-        )
-        assert _org_admin_can_invite_user(admin_user, target_user) is False
-
-
-class TestTeamAdminCanInviteUser:
-    """Tests for _team_admin_can_invite_user async function."""
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "admin_teams,target_teams,user_is_admin_in,expected",
-        [
-            (["t1"], ["t1"], ["t1"], True),
-            (["t1", "t2"], ["t2"], ["t1", "t2"], True),
-            (["t1"], ["t2"], ["t1"], False),
-        ],
-    )
-    async def test_team_admin_can_invite_user_parametrized(
-        self, admin_teams, target_teams, user_is_admin_in, expected
-    ):
-        """Parametrized test: can invite when target shares a team where user is admin."""
-        mock_prisma = MagicMock()
-        mock_auth = MagicMock()
-        mock_auth.user_id = "admin"
-
-        admin_user = LiteLLM_UserTable(user_id="admin", teams=admin_teams)
-        target_user = LiteLLM_UserTable(user_id="target", teams=target_teams)
-
-        def make_team(tid, is_admin):
-            m = [{"user_id": "admin", "role": "admin"}] if is_admin else []
-            obj = MagicMock()
-            obj.team_id = tid
-            obj.model_dump = lambda: {"team_id": tid, "members_with_roles": m}
-            return obj
-
-        teams = [make_team(tid, tid in user_is_admin_in) for tid in admin_teams]
-        mock_prisma.db.litellm_teamtable.find_many = AsyncMock(return_value=teams)
-
-        result = await _team_admin_can_invite_user(
-            user_api_key_dict=mock_auth,
-            admin_user_obj=admin_user,
-            target_user_obj=target_user,
-            prisma_client=mock_prisma,
-        )
-        assert result == expected
-
-    @pytest.mark.asyncio
-    async def test_team_admin_can_invite_user_no_shared_team(self):
-        """Test returns False when admin and target share no team."""
-        mock_prisma = MagicMock()
-        mock_auth = MagicMock()
-        mock_auth.user_id = "admin"
-        admin_user = LiteLLM_UserTable(user_id="admin", teams=[])
-        target_user = LiteLLM_UserTable(user_id="target", teams=["t1"])
-
-        result = await _team_admin_can_invite_user(
-            user_api_key_dict=mock_auth,
-            admin_user_obj=admin_user,
-            target_user_obj=target_user,
-            prisma_client=mock_prisma,
-        )
-        assert result is False
-
-
 class TestUserHasAdminPrivileges:
     """Tests for _user_has_admin_privileges async function."""
 
@@ -546,6 +428,136 @@ class TestAdminCanInviteUser:
             prisma_client=None,
         )
         assert result is False
+
+
+def _invite_target(**overrides: object) -> InviteTarget:
+    fields: Final = {
+        "user_id": "invitee",
+        "user_role": LitellmUserRoles.INTERNAL_USER.value,
+        "has_password": False,
+        "sso_user_id": None,
+        "org_ids": frozenset({"org-1"}),
+        "team_org_ids": ("org-1",),
+        **overrides,
+    }
+    return InviteTarget(**fields)
+
+
+_ADMIN_IDS: Final = frozenset({"default_user_id", "env-admin"})
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        _invite_target(has_password=True),
+        _invite_target(sso_user_id="sso-123"),
+        _invite_target(user_role=LitellmUserRoles.PROXY_ADMIN.value),
+        _invite_target(user_role=None),
+        _invite_target(user_id="default_user_id"),
+        _invite_target(user_id="env-admin"),
+        _invite_target(org_ids=frozenset()),
+        _invite_target(org_ids=frozenset({"org-1", "outside-org"})),
+        _invite_target(team_org_ids=("org-1", "outside-org")),
+        _invite_target(team_org_ids=(None,)),
+    ],
+    ids=[
+        "has-password",
+        "sso-user",
+        "proxy-admin-role",
+        "no-role",
+        "default-admin-id",
+        "env-admin-id",
+        "no-org",
+        "also-in-outside-org",
+        "team-in-outside-org",
+        "team-without-org",
+    ],
+)
+def test_non_admin_may_not_invite_targets_outside_a_fresh_account_in_its_orgs(target: InviteTarget) -> None:
+    assert non_admin_may_invite(frozenset({"org-1", "org-2"}), target, _ADMIN_IDS) is False
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        _invite_target(),
+        _invite_target(user_role=LitellmUserRoles.INTERNAL_USER_VIEW_ONLY.value, team_org_ids=()),
+        _invite_target(org_ids=frozenset({"org-1", "org-2"}), team_org_ids=("org-2",)),
+    ],
+    ids=["member", "viewer-without-teams", "spans-two-admin-orgs"],
+)
+def test_non_admin_may_invite_a_fresh_account_inside_its_admin_orgs(target: InviteTarget) -> None:
+    assert non_admin_may_invite(frozenset({"org-1", "org-2"}), target, _ADMIN_IDS) is True
+
+
+def _rows_matching(rows: tuple[SimpleNamespace, ...], where: Mapping[str, object]) -> list[SimpleNamespace]:
+    def matches(row: SimpleNamespace, column: str, condition: object) -> bool:
+        value: Final = getattr(row, column)
+        if isinstance(condition, Mapping) and "in" in condition:
+            return value in condition["in"]
+        return value == condition
+
+    return [row for row in rows if all(matches(row, column, condition) for column, condition in where.items())]
+
+
+def _invite_db(*, target_password: str | None) -> SimpleNamespace:
+    memberships: Final = (
+        SimpleNamespace(user_id="org-admin", organization_id="org-1", user_role=LitellmUserRoles.ORG_ADMIN.value),
+        SimpleNamespace(user_id="invitee", organization_id="org-1", user_role=LitellmUserRoles.INTERNAL_USER.value),
+    )
+    users: Final = (
+        SimpleNamespace(
+            user_id="invitee",
+            user_role=LitellmUserRoles.INTERNAL_USER.value,
+            password=target_password,
+            sso_user_id=None,
+            teams=["team-1"],
+            organization_memberships=[m for m in memberships if m.user_id == "invitee"],
+        ),
+    )
+    teams: Final = (SimpleNamespace(team_id="team-1", organization_id="org-1"),)
+
+    async def find_user(where: Mapping[str, object], include: Mapping[str, object] | None = None) -> object:
+        return next(iter(_rows_matching(users, where)), None)
+
+    async def find_memberships(where: Mapping[str, object]) -> list[SimpleNamespace]:
+        return _rows_matching(memberships, where)
+
+    async def find_teams(where: Mapping[str, object]) -> list[SimpleNamespace]:
+        return _rows_matching(teams, where)
+
+    return SimpleNamespace(
+        db=SimpleNamespace(
+            litellm_usertable=SimpleNamespace(find_unique=find_user),
+            litellm_organizationmembership=SimpleNamespace(find_many=find_memberships),
+            litellm_teamtable=SimpleNamespace(find_many=find_teams),
+        )
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("target_password", "expected"), [(None, True), ("scrypt:hash", False)])
+async def test_org_admin_invite_permission_comes_from_a_fresh_read_of_the_target(
+    target_password: str | None, expected: bool
+) -> None:
+    allowed: Final = await admin_can_invite_user(
+        target_user_id="invitee",
+        user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
+        prisma_client=_invite_db(target_password=target_password),
+    )
+
+    assert allowed is expected
+
+
+@pytest.mark.asyncio
+async def test_member_of_the_org_without_admin_rights_cannot_invite() -> None:
+    allowed: Final = await admin_can_invite_user(
+        target_user_id="invitee",
+        user_api_key_dict=UserAPIKeyAuth(user_id="invitee", user_role=LitellmUserRoles.INTERNAL_USER),
+        prisma_client=_invite_db(target_password=None),
+    )
+
+    assert allowed is False
 
 
 class TestSetObjectMetadataField:
@@ -1214,87 +1226,6 @@ class TestUserHasAdminPrivilegesGuard:
                 user_api_key_dict=auth, prisma_client=MagicMock()
             )
         assert result is True
-
-
-class TestAdminCanInviteUserGuard:
-    @pytest.mark.asyncio
-    async def test_no_user_lookup_when_prisma_is_none(self):
-        auth = UserAPIKeyAuth(
-            user_id="admin1", api_key="sk-x", user_role=LitellmUserRoles.INTERNAL_USER
-        )
-        mock_get_user = AsyncMock(return_value=None)
-        with patch("litellm.proxy.auth.auth_checks.get_user_object", mock_get_user):
-            result = await admin_can_invite_user(
-                target_user_id="target1",
-                user_api_key_dict=auth,
-                prisma_client=None,
-            )
-        assert result is False
-        mock_get_user.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_org_admin_can_invite_user_in_shared_org(self):
-        now = datetime.now(timezone.utc)
-        auth = UserAPIKeyAuth(
-            user_id="admin1", api_key="sk-x", user_role=LitellmUserRoles.INTERNAL_USER
-        )
-
-        def membership(role):
-            return LiteLLM_OrganizationMembershipTable(
-                user_id="x",
-                organization_id="org1",
-                user_role=role,
-                created_at=now,
-                updated_at=now,
-            )
-
-        admin_obj = LiteLLM_UserTable(
-            user_id="admin1",
-            organization_memberships=[membership(LitellmUserRoles.ORG_ADMIN.value)],
-        )
-        target_obj = LiteLLM_UserTable(
-            user_id="target1",
-            organization_memberships=[membership(LitellmUserRoles.INTERNAL_USER.value)],
-        )
-        mock_get_user = AsyncMock(side_effect=[admin_obj, target_obj])
-        with patch("litellm.proxy.auth.auth_checks.get_user_object", mock_get_user):
-            result = await admin_can_invite_user(
-                target_user_id="target1",
-                user_api_key_dict=auth,
-                prisma_client=MagicMock(),
-            )
-        assert result is True
-
-
-class TestTeamAdminCanInviteUserQuery:
-    @pytest.mark.asyncio
-    async def test_find_many_queries_admin_teams_with_exact_where(self):
-        mock_prisma = MagicMock()
-        mock_auth = MagicMock()
-        mock_auth.user_id = "admin"
-        admin_user = LiteLLM_UserTable(user_id="admin", teams=["t1", "t2"])
-        target_user = LiteLLM_UserTable(user_id="target", teams=["t2"])
-
-        def make_team(tid):
-            obj = MagicMock()
-            obj.team_id = tid
-            obj.model_dump = lambda: {
-                "team_id": tid,
-                "members_with_roles": [{"user_id": "admin", "role": "admin"}],
-            }
-            return obj
-
-        find_many = AsyncMock(return_value=[make_team("t1"), make_team("t2")])
-        mock_prisma.db.litellm_teamtable.find_many = find_many
-
-        await _team_admin_can_invite_user(
-            user_api_key_dict=mock_auth,
-            admin_user_obj=admin_user,
-            target_user_obj=target_user,
-            prisma_client=mock_prisma,
-        )
-
-        find_many.assert_awaited_once_with(where={"team_id": {"in": ["t1", "t2"]}})
 
 
 class TestSetObjectMetadataFieldPremiumArg:

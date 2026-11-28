@@ -41,6 +41,7 @@ def _make_invite(
         expires_at=expires_at,
         is_accepted=is_accepted,
         accepted_at=accepted_at,
+        created_by="default_user_id",
     )
 
 
@@ -312,7 +313,8 @@ def test_claim_onboarding_link_user_id_mismatch_401(
     assert response.status_code == 401
     err = response.json().get("detail", {}).get("error", "")
     assert "Invalid invitation link" in err
-    assert "user-attacker" in err
+    assert "user-attacker" not in err
+    assert "user-real-owner" not in err
 
 
 def test_claim_onboarding_link_missing_field_422(client, monkeypatch, mock_prisma):

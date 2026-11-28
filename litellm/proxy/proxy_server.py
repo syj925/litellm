@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 import warnings
 from collections.abc import (
     AsyncGenerator,
@@ -701,6 +702,7 @@ from litellm.proxy.management_endpoints.common_utils import (  # noqa: F401, RUF
     _user_has_admin_privileges,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     _user_has_admin_view,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     admin_can_invite_user,
+    invitation_still_permitted,
     user_api_key_has_admin_view,
     user_has_admin_privileges,
 )
@@ -19015,11 +19017,7 @@ async def onboarding(invite_link: str, request: Request):
     )
     if invite_obj is None:
         raise HTTPException(status_code=401, detail={"error": "Invitation link does not exist in db."})
-    #### CHECK IF EXPIRED
-    # Extract the date part from both datetime objects
-    utc_now_date: Final = litellm.utils.get_utc_datetime().date()
-    expires_at_date: Final = invite_obj.expires_at.date()
-    if expires_at_date < utc_now_date:
+    if invite_obj.expires_at < litellm.utils.get_utc_datetime():
         raise HTTPException(status_code=401, detail={"error": "Invitation link has expired."})
 
     #### CHECK IF ALREADY USED
@@ -19073,7 +19071,7 @@ async def onboarding(invite_link: str, request: Request):
         algorithm="HS256",
     )
 
-    litellm_dashboard_ui += f"?token={jwt_token}&user_email={user_email}"
+    litellm_dashboard_ui += f"?token={jwt_token}&user_email={urllib.parse.quote(user_email or '')}"
     return {
         "login_url": litellm_dashboard_ui,
         "token": jwt_token,
@@ -19202,11 +19200,7 @@ async def claim_onboarding_link(data: InvitationClaim, request: Request):
     )
     if invite_obj is None:
         raise HTTPException(status_code=401, detail={"error": "Invitation link does not exist in db."})
-    #### CHECK IF EXPIRED
-    # Extract the date part from both datetime objects
-    utc_now_date: Final = litellm.utils.get_utc_datetime().date()
-    expires_at_date: Final = invite_obj.expires_at.date()
-    if expires_at_date < utc_now_date:
+    if invite_obj.expires_at < litellm.utils.get_utc_datetime():
         raise HTTPException(status_code=401, detail={"error": "Invitation link has expired."})
 
     #### CHECK IF ALREADY USED
@@ -19221,7 +19215,7 @@ async def claim_onboarding_link(data: InvitationClaim, request: Request):
         raise HTTPException(
             status_code=401,
             detail={
-                "error": f"Invalid invitation link. The user id submitted does not match the user id this link is attached to. Got={data.user_id}, Expected={invite_obj.user_id}"
+                "error": "Invalid invitation link. The user id submitted does not match the user id this link is attached to."
             },
         )
 
@@ -19236,9 +19230,17 @@ async def claim_onboarding_link(data: InvitationClaim, request: Request):
             detail={"error": "Invalid onboarding session for invitation link."},
         )
 
+    if not await invitation_still_permitted(
+        created_by=invite_obj.created_by,
+        target_user_id=invite_obj.user_id,
+        prisma_client=prisma_client,
+        proxy_admin_name=litellm_proxy_admin_name,
+    ):
+        raise HTTPException(status_code=401, detail={"error": "This invitation link is no longer valid."})
+
     validate_password_policy(data.password, general_settings)
     await validate_password_not_breached(data.password, general_settings)
-    hashed_pw: Final = hash_password(data.password)
+    hashed_pw: Final = await asyncio.to_thread(hash_password, data.password)
     current_time = litellm.utils.get_utc_datetime()
     tx_manager: Final[_InvitationAcceptTxManager] = prisma_client.db.tx()
     async with tx_manager as tx:
@@ -19529,8 +19531,6 @@ async def new_invitation(data: InvitationNew, user_api_key_dict: UserAPIKeyAuth 
                 target_user_id=data.user_id,
                 user_api_key_dict=user_api_key_dict,
                 prisma_client=prisma_client,
-                user_api_key_cache=user_api_key_cache,
-                proxy_logging_obj=proxy_logging_obj,
             )
             if not can_invite:
                 raise HTTPException(
