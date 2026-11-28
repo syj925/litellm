@@ -93,10 +93,10 @@ async def resolve_org_tier_from_db(org_id: str) -> OrgTierLimits | None:
 
 
 @dataclass(frozen=True, slots=True)
-class TierUtilization:
+class TierPeakUsage:
     model_group: str
     metric: TierMetric
-    utilization_bps: int
+    used: int
 
 
 TierPeaks: TypeAlias = Mapping[tuple[str, TierMetric], int]
@@ -195,11 +195,11 @@ class TierPeakStore:
             None if redis_cache is None else redis_cache.async_register_script(_READ_PEAKS_SCRIPT)
         )
 
-    async def record(self, org_id: str, utilizations: Sequence[TierUtilization], at: datetime) -> None:
-        if not utilizations:
+    async def record(self, org_id: str, usages: Sequence[TierPeakUsage], at: datetime) -> None:
+        if not usages:
             return
         key: Final = _bucket_key(org_id, _bucket_index(at))
-        fields: Final = MappingProxyType({_field(u.model_group, u.metric): u.utilization_bps for u in utilizations})
+        fields: Final = MappingProxyType({_field(u.model_group, u.metric): u.used for u in usages})
         ttl: Final = PEAK_BUCKET_SECONDS * (PEAK_LOOKBACK_BUCKETS + 1)
         if self._record_script is not None:
             args: Final = (ttl, *chain.from_iterable(fields.items()))

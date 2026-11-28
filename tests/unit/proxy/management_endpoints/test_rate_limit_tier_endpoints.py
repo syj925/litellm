@@ -312,7 +312,7 @@ def test_organization_usage_reports_each_limit_with_its_peak_including_models_on
 ) -> None:
     _create(harness)
     harness.store.organizations["org-a"] = "tier_1"
-    harness.peaks["org-a"] = {("claude-opus", "otpm"): 2500, ("unlisted", "rpm"): 10_000}
+    harness.peaks["org-a"] = {("claude-opus", "otpm"): 2000, ("unlisted", "rpm"): 5}
 
     response: Final = _usage(harness, "org-a")
 
@@ -367,11 +367,14 @@ def test_an_org_admin_lowers_a_models_limits_within_the_tier_and_the_usage_refle
     _create(harness)
     harness.store.organizations["org-a"] = "tier_1"
 
+    harness.peaks["org-a"] = {("claude-opus", "rpm"): 21}
+
     lowered: Final = _set_limits(harness, "claude-opus", {"rpm": 10}, **_ORG_ADMIN)
 
     assert lowered.status_code == 200, lowered.text
     opus_rpm: Final = lowered.json()["models"][0]["metrics"][0]
     assert (opus_rpm["limit"], opus_rpm["tier_limit"]) == (10, 50)
+    assert (opus_rpm["peak_used"], opus_rpm["peak_utilization_bps"]) == (21, 10_000)
     assert harness.store.overrides["org-a"] == {"claude-opus": TierModelLimit(rpm=10)}
     assert harness.evicted == ["org_id:org-a", "org_id:org-a:with_budget"]
 

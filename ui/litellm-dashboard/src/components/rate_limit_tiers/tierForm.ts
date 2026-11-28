@@ -51,9 +51,9 @@ export const tierToFormValues = (tier: RateLimitTier): TierFormValues => ({
   defaults: toInputs(tier.default_limits),
 });
 
-type ParsedLimit = { readonly kind: "ok"; readonly limit: TierModelLimit | null } | { readonly kind: "bad" };
+export type ParsedLimit = { readonly kind: "ok"; readonly limit: TierModelLimit | null } | { readonly kind: "bad" };
 
-const parseLimits = (inputs: LimitInputs): ParsedLimit => {
+export const parseLimits = (inputs: LimitInputs): ParsedLimit => {
   const entries = TIER_METRICS.map((metric) => [metric, inputs[metric].trim()] as const).filter(
     ([, raw]) => raw !== "",
   );

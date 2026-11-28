@@ -335,7 +335,7 @@ async def set_organization_model_limits(
 
 
 def _metric_usage(
-    metric: TierMetric, limit: TierModelLimit, ceiling: TierModelLimit, peak_bps: int
+    metric: TierMetric, limit: TierModelLimit, ceiling: TierModelLimit, peak_used: int
 ) -> TierMetricUsage | None:
     effective: Final = limit.value_of(metric)
     if effective is None:
@@ -344,8 +344,8 @@ def _metric_usage(
         metric=metric,
         limit=effective,
         tier_limit=ceiling.value_of(metric),
-        peak_utilization_bps=peak_bps,
-        peak_used=peak_bps * effective // FULL_UTILIZATION_BPS,
+        peak_utilization_bps=min(FULL_UTILIZATION_BPS, peak_used * FULL_UTILIZATION_BPS // effective),
+        peak_used=peak_used,
     )
 
 

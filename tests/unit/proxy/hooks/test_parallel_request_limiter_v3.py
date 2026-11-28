@@ -9014,8 +9014,8 @@ async def test_org_tier_peak_utilization_tracks_admitted_load_and_marks_a_reject
         await _tier_request(handler, cache, _org_key("org-a", "k"), content="word " * 200)
 
     peaks: Final = await handler.tier_peak_store.peaks("org-a", _TIER_NOW)
-    assert peaks[("other-model", "rpm")] == 5000
-    assert peaks[("gpt-4o-mini", "itpm")] == 10_000
+    assert peaks[("other-model", "rpm")] == 2
+    assert peaks[("gpt-4o-mini", "itpm")] == 5
 
 
 @pytest.mark.asyncio

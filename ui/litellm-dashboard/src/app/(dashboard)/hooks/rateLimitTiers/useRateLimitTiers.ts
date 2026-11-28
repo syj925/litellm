@@ -82,3 +82,28 @@ export const useAssignRateLimitTier = () => {
     onSuccess: invalidate,
   });
 };
+
+export type CallerOrganization = components["schemas"]["CallerOrganization"];
+
+export const useMyRateLimitOrganizations = () => {
+  const { accessToken } = useAuthorized();
+  return $api.useQuery("get", "/rate_limit_tier/my_organizations", {}, { enabled: Boolean(accessToken) });
+};
+
+export interface SetOrganizationModelLimitsParams {
+  organizationId: string;
+  model: string;
+  limits: TierModelLimit | null;
+}
+
+export const useSetOrganizationModelLimits = () => {
+  const invalidate = useInvalidateTiers();
+  return useMutation<void, Error, SetOrganizationModelLimitsParams>({
+    mutationFn: async ({ organizationId, model, limits }) => {
+      await fetchClient.POST("/rate_limit_tier/organization_limits", {
+        body: { organization_id: organizationId, model, limits },
+      });
+    },
+    onSuccess: invalidate,
+  });
+};

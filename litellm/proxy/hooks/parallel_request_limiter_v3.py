@@ -82,14 +82,14 @@ from litellm.proxy.hooks.batch_enqueued_tokens import (
     canonical_provider_batch_id,
 )
 from litellm.proxy.hooks.org_tier_rate_limits import (
-    FULL_UTILIZATION_BPS,
     ORG_TIER_ITPM_DESCRIPTOR_KEY,
     ORG_TIER_OTPM_DESCRIPTOR_KEY,
     ORG_TIER_RPM_DESCRIPTOR_KEY,
     TIER_METRIC_BY_DESCRIPTOR_KEY,
     OrgTierResolver,
+    TierMetric,
     TierPeakStore,
-    TierUtilization,
+    TierPeakUsage,
     org_tier_descriptor_value,
     resolve_org_tier_from_db,
 )
@@ -843,30 +843,24 @@ def claim_request_stash_for_data(data: dict) -> RequestRateLimiterStash:
     return stash
 
 
-def tier_utilizations(
-    statuses: Sequence[RateLimitStatus], org_id: str, model_group: str, rejected_by: str | None
-) -> tuple[TierUtilization, ...]:
+def tier_peak_usages(
+    statuses: Sequence[RateLimitStatus], org_id: str, model_group: str, rejected: tuple[TierMetric, int] | None
+) -> tuple[TierPeakUsage, ...]:
     descriptor_value: Final = org_tier_descriptor_value(org_id, model_group)
-    rejected_metric: Final = TIER_METRIC_BY_DESCRIPTOR_KEY.get(rejected_by) if rejected_by is not None else None
     admitted: Final = tuple(
-        TierUtilization(
+        TierPeakUsage(
             model_group=model_group,
             metric=TIER_METRIC_BY_DESCRIPTOR_KEY[status["descriptor_key"]],
-            utilization_bps=(status["current_limit"] - status["limit_remaining"])
-            * FULL_UTILIZATION_BPS
-            // status["current_limit"],
+            used=status["current_limit"] - status["limit_remaining"],
         )
         for status in statuses
         if status["descriptor_key"] in TIER_METRIC_BY_DESCRIPTOR_KEY
         and status.get("descriptor_value") == descriptor_value
-        and status["current_limit"] > 0
     )
-    rejected: Final = (
-        (TierUtilization(model_group=model_group, metric=rejected_metric, utilization_bps=FULL_UTILIZATION_BPS),)
-        if rejected_metric is not None
-        else ()
+    rejected_usage: Final = (
+        () if rejected is None else (TierPeakUsage(model_group=model_group, metric=rejected[0], used=rejected[1]),)
     )
-    return (*admitted, *rejected)
+    return (*admitted, *rejected_usage)
 
 
 def _ended_before_slot_reuse(ended_at: datetime | None, reused_at: datetime | None) -> bool:
@@ -4427,11 +4421,26 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
         statuses: Final = (
             stash.rate_limit_response["statuses"] if stash is not None and stash.rate_limit_response is not None else []
         )
-        utilizations: Final = tier_utilizations(statuses, org_id, model.group, rejected_by)
-        if not utilizations:
+        rejected_metric: Final = TIER_METRIC_BY_DESCRIPTOR_KEY.get(rejected_by) if rejected_by is not None else None
+        org_limits: Final = None if rejected_metric is None else await self.org_tier_limits(org_id)
+        rejected_limit: Final = (
+            None
+            if org_limits is None or rejected_metric is None
+            else org_limits.limit_for(model.requested, model.group)
+        )
+        rejected_used: Final = (
+            None if rejected_limit is None or rejected_metric is None else rejected_limit.value_of(rejected_metric)
+        )
+        usages: Final = tier_peak_usages(
+            statuses,
+            org_id,
+            model.group,
+            None if rejected_metric is None or rejected_used is None else (rejected_metric, rejected_used),
+        )
+        if not usages:
             return
         try:
-            await self.tier_peak_store.record(org_id, utilizations, self._get_current_time())
+            await self.tier_peak_store.record(org_id, usages, self._get_current_time())
         except Exception:  # noqa: BLE001  # peak tracking is best-effort and must never fail the request it observes
             verbose_proxy_logger.debug("failed to record rate-limit tier peak utilization", exc_info=True)
 

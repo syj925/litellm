@@ -1,6 +1,6 @@
 "use client";
 
-import { Gauge, Pencil, Plus, Trash2 } from "lucide-react";
+import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import React, { useState } from "react";
 
 import {
@@ -97,7 +97,7 @@ export const RateLimitTiersPanel = () => {
     <Page className="h-full">
       <PageHeader>
         <PageHeaderTitle>
-          <Gauge />
+          <Layers />
           Rate Limit Tiers
         </PageHeaderTitle>
         <PageHeaderDescription>

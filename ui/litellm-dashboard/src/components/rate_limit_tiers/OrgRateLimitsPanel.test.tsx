@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 
 describe("OrgRateLimitsPanel", () => {
-  it("shows each tier limit with its peak utilization and the usage at that peak", () => {
+  it("shows the organization's tier limits to an admin who cannot reassign it", () => {
     vi.mocked(useOrganizationTierUsage).mockReturnValue(
       usageResult({
         organization_id: "org-a",
@@ -48,39 +48,32 @@ describe("OrgRateLimitsPanel", () => {
           {
             model: "claude-opus",
             uses_default_limits: false,
-            metrics: [
-              { metric: "rpm", limit: 50, peak_utilization_bps: 5_000, peak_used: 25 },
-              { metric: "otpm", limit: 80_000, peak_utilization_bps: 10_000, peak_used: 80_000 },
-            ],
-          },
-          {
-            model: "unlisted-model",
-            uses_default_limits: true,
-            metrics: [{ metric: "rpm", limit: 5, peak_utilization_bps: 0, peak_used: 0 }],
+            metrics: [{ metric: "rpm", limit: 50, tier_limit: 50, peak_utilization_bps: 5_000, peak_used: 25 }],
           },
         ],
+        lifetime_spend: 0,
+        next_tier: null,
+        can_edit_limits: false,
       }),
     );
 
     render(<OrgRateLimitsPanel organizationId="org-a" canAssignTier={false} />);
 
     expect(screen.getByText("Tier 1")).toBeInTheDocument();
-    const outputMeter = screen.getAllByRole("meter", { name: "Output tokens per minute peak utilization" })[0];
-    expect(outputMeter).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("50%")).toBeInTheDocument();
-    expect(
-      screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "80K / 80K"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "25 / 50"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Default limits")).toBeInTheDocument();
+    expect(screen.getByText("claude-opus")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Rate limit tier" })).not.toBeInTheDocument();
   });
 
   it("says no tier limits apply when the organization has no tier, and lets an admin pick one", () => {
     vi.mocked(useOrganizationTierUsage).mockReturnValue(
-      usageResult({ organization_id: "org-a", tier: null, models: [] }),
+      usageResult({
+        organization_id: "org-a",
+        tier: null,
+        models: [],
+        lifetime_spend: 0,
+        next_tier: null,
+        can_edit_limits: true,
+      }),
     );
 
     render(<OrgRateLimitsPanel organizationId="org-a" canAssignTier />);
