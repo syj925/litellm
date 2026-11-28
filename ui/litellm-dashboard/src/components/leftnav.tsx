@@ -40,6 +40,7 @@ import {
   FileText,
   FlaskConical,
   Folder,
+  Gauge,
   HeartPulse,
   House,
   KeyRound,
@@ -366,6 +367,13 @@ const menuGroups: MenuGroup[] = [
         roles: all_admin_roles,
       },
       { key: "budgets", page: "budgets", label: "Budgets", icon: <Wallet {...ICON} />, roles: all_admin_roles },
+      {
+        key: "rate-limit-tiers",
+        page: "rate-limit-tiers",
+        label: "Rate Limit Tiers",
+        icon: <Gauge {...ICON} />,
+        roles: all_admin_roles,
+      },
     ],
   },
   {

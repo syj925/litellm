@@ -25,6 +25,7 @@ import {
 } from "../networking";
 import ObjectPermissionsView from "../object_permissions_view";
 import MemberModal from "../team/EditMembership";
+import { OrgRateLimitsPanel } from "../rate_limit_tiers/OrgRateLimitsPanel";
 import { OrgSettingsForm } from "./org-settings/OrgSettingsForm";
 import { ORGANIZATION_TAB_URL_KEY, ORGANIZATION_TABS, type OrganizationTab } from "./organizationTabs";
 import { BudgetPeriodTooltip } from "@/components/shared/BudgetPeriodTooltip";
@@ -174,6 +175,9 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
           <TabsTrigger value="members" className="flex-none rounded-none px-4 py-2">
             Members
           </TabsTrigger>
+          <TabsTrigger value="rate-limits" className="flex-none rounded-none px-4 py-2">
+            Rate Limits
+          </TabsTrigger>
           <TabsTrigger value="settings" className="flex-none rounded-none px-4 py-2">
             Settings
           </TabsTrigger>
@@ -287,6 +291,10 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
               emptyText="No members found"
             />
           </div>
+        </TabsContent>
+
+        <TabsContent keepMounted={hasVisited("rate-limits")} value="rate-limits" className="pt-4">
+          <OrgRateLimitsPanel organizationId={organizationId} canAssignTier={is_proxy_admin} />
         </TabsContent>
 
         <TabsContent keepMounted={hasVisited("settings")} value="settings" className="pt-4">
