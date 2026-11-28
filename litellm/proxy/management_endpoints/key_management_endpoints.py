@@ -129,6 +129,14 @@ from litellm.proxy.management_helpers.access_group_key_sync import (
     sync_key_regeneration_access_group_membership,
     sync_key_update_access_group_membership,
 )
+from litellm.proxy.management_helpers.account_organization import (
+    AmbiguousOrganization,
+    BindTo,
+    LeaveUnbound,
+    NoOrganization,
+    account_origin_of,
+    resolve_account_organization,
+)
 from litellm.proxy.management_helpers.key_settings_audit import with_settings_updated_at
 from litellm.proxy.management_helpers.managed_resource_owner_sync import repoint_key_owned_managed_resources
 from litellm.proxy.management_helpers.object_permission_utils import (  # noqa: F401  # legacy module exports
@@ -1430,6 +1438,46 @@ async def _stored_user_role(prisma_client: PrismaClient | None, user_id: str | N
     return user_row.user_role if user_row is not None else None
 
 
+async def _bind_caller_organization(
+    data: GenerateKeyRequest,
+    user_api_key_dict: UserAPIKeyAuth,
+    team_table: LiteLLM_TeamTableCachedObj | None,
+    prisma_client: PrismaClient | None,
+) -> GenerateKeyRequest:
+    if (
+        user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN.value
+        or data.organization_id is not None
+        or (team_table is not None and team_table.organization_id is not None)
+        or prisma_client is None
+        or user_api_key_dict.user_id is None
+    ):
+        return data
+    caller: Final = await _prisma_table(UserRepository(prisma_client)).find_unique(
+        where={"user_id": user_api_key_dict.user_id},
+        include={"organization_memberships": True},
+    )
+    memberships: Final = (caller.organization_memberships if caller is not None else None) or ()
+    organization: Final = resolve_account_organization(
+        tuple(membership.organization_id for membership in memberships),
+        account_origin_of(caller),
+    )
+    match organization:
+        case BindTo(organization_id=organization_id):
+            return data.model_copy(update={"organization_id": organization_id})
+        case LeaveUnbound():
+            return data
+        case AmbiguousOrganization():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"error": "organization_id is required because you belong to more than one organization"},
+            )
+        case NoOrganization():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"error": "Your account is not part of an organization"},
+            )
+
+
 async def _common_key_generation_helper(
     data: GenerateKeyRequest,
     user_api_key_dict: UserAPIKeyAuth,
@@ -1572,6 +1620,13 @@ async def _common_key_generation_helper(
         verbose_proxy_logger.debug(
             "litellm.proxy.proxy_server.generate_key_fn(): Enterprise key management params not applied - %s", e
         )
+
+    data = await _bind_caller_organization(  # rebind-ok: the rest of the helper reads the org-bound request
+        data=data,
+        user_api_key_dict=user_api_key_dict,
+        team_table=team_table,
+        prisma_client=prisma_client,
+    )
 
     await _enforce_custom_key_policy(
         hook=_custom_key_policy_hook(proxy_server),

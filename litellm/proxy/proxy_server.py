@@ -85,7 +85,6 @@ from litellm.constants import (
     LITELLM_EMBEDDING_PROVIDERS_SUPPORTING_INPUT_ARRAY_OF_TOKENS,
     LITELLM_SETTINGS_SAFE_DB_OVERRIDES,
     LITELLM_UI_ALLOW_HEADERS,
-    LITELLM_UI_SESSION_DURATION,
     OPENAI_LIVE_SESSION_START_TIMEOUT_SECONDS,
     RUNTIME_UPDATABLE_ROUTER_SETTINGS,
 )
@@ -115,7 +114,6 @@ from litellm.llms.bedrock.count_tokens.kimi_k3 import (
     kimi_k3_tokens,
 )
 from litellm.proxy._types import (
-    UI_TEAM_ID,
     AwsErrorTypeProxyException,
     CallbackDelete,
     CallInfo,
@@ -19140,46 +19138,36 @@ async def _rollback_onboarding_invite_claim(
 
 async def _generate_onboarding_ui_session_token(user_obj: _UserTableRow) -> str:
     global master_key, general_settings
-
-    response: Final = await generate_key_helper_fn(
-        llm_router=llm_router,
-        request_type="key",
-        **{
-            "user_role": user_obj.user_role,
-            "duration": LITELLM_UI_SESSION_DURATION,
-            "key_max_budget": litellm.max_ui_session_budget,
-            "models": [],
-            "aliases": {},
-            "config": {},
-            "spend": 0,
-            "user_id": user_obj.user_id,
-            "team_id": UI_TEAM_ID,
-        },
+    from litellm.proxy.auth.login_utils import (
+        NO_ORGANIZATION_SESSION_MESSAGE,
+        create_ui_token_object,
+        encode_ui_session_jwt,
+        mint_password_session,
+        resolve_session_organization,
+        session_organization_id,
     )
-    key: Final = response["token"]
+    from litellm.proxy.management_helpers.account_organization import NoOrganization, account_origin_of
 
-    import jwt
-
-    from litellm.types.proxy.ui_sso import ReturnedUITokenObject
-
-    disabled_non_admin_personal_key_creation: Final = get_disabled_non_admin_personal_key_creation()
-    returned_ui_token_object: Final = ReturnedUITokenObject(
+    assert master_key is not None
+    assert prisma_client is not None
+    organization: Final = await resolve_session_organization(
+        prisma_client=prisma_client,
         user_id=user_obj.user_id,
-        key=key,
+        user_role=user_obj.user_role,
+        account_origin=account_origin_of(user_obj),
+    )
+    if isinstance(organization, NoOrganization):
+        raise HTTPException(status_code=403, detail={"error": NO_ORGANIZATION_SESSION_MESSAGE})
+    login_result: Final = await mint_password_session(
+        user_id=user_obj.user_id,
         user_email=user_obj.user_email,
-        user_role=user_obj.user_role,  # pyright: ignore[reportArgumentType]  # nullable DB column, no unset contract
-        login_method="username_password",
-        premium_user=premium_user,
-        auth_header_name=general_settings.get("litellm_key_header_name", "Authorization"),
-        disabled_non_admin_personal_key_creation=disabled_non_admin_personal_key_creation,
-        server_root_path=get_server_root_path(),
+        user_role=user_obj.user_role or LitellmUserRoles.INTERNAL_USER.value,
+        organization_id=session_organization_id(organization),
         password_reset_required=False,
     )
-    assert master_key is not None
-    return jwt.encode(
-        cast(dict, returned_ui_token_object),
+    return encode_ui_session_jwt(
+        create_ui_token_object(login_result=login_result, general_settings=general_settings, premium_user=premium_user),
         master_key,
-        algorithm="HS256",
     )
 
 

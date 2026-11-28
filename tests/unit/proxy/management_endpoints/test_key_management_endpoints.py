@@ -692,6 +692,7 @@ async def test_generate_key_personal_non_admin_denied_for_team_scoped_fields(
     mock_prisma_client.db.litellm_objectpermissiontable.create = AsyncMock(
         return_value=MagicMock(object_permission_id="should-not-create")
     )
+    mock_prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
     mock_prisma_client.insert_data = AsyncMock(return_value=MagicMock())
     monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
 
@@ -9998,6 +9999,7 @@ async def test_default_key_generate_params_object_permission_not_rejected_for_no
     )
     mock_prisma_client.insert_data = mock_insert_data
     mock_prisma_client.db = MagicMock()
+    mock_prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken = MagicMock()
     mock_prisma_client.db.litellm_verificationtoken.find_unique = AsyncMock(
         return_value=None
@@ -19635,6 +19637,7 @@ def _wire_key_generation_prisma(monkeypatch):
     mock_prisma_client.db.litellm_verificationtoken.find_many = AsyncMock(return_value=[])
     mock_prisma_client.db.litellm_verificationtoken.count = AsyncMock(return_value=0)
     mock_prisma_client.db.litellm_verificationtoken.update = AsyncMock(return_value=created_key)
+    mock_prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
 
     monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", mock_prisma_client)
 
@@ -22908,6 +22911,7 @@ async def _team_admin_generates_member_key(
 ) -> GenerateKeyResponse:
     prisma_client: Final = MagicMock()
     prisma_client.writer_db.litellm_usertable.find_unique = find_owner
+    prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
     with (
         patch("litellm.proxy.proxy_server.prisma_client", prisma_client),
         patch("litellm.proxy.proxy_server.llm_router", None),
@@ -23478,3 +23482,111 @@ async def test_key_aliases_answers_503_when_the_database_is_unreachable(monkeypa
         )
 
     assert (exc_info.value.code, exc_info.value.type) == ("503", "no_db_connection")
+
+
+_MEMBERSHIP_TIME: Final = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def _caller_row(*organization_ids: str, account_origin: str | None = None) -> LiteLLM_UserTable:
+    from litellm.models.organization_membership import LiteLLM_OrganizationMembershipTable
+
+    return LiteLLM_UserTable(
+        user_id="alice",
+        metadata={"account_origin": account_origin} if account_origin is not None else {},
+        organization_memberships=[
+            LiteLLM_OrganizationMembershipTable(
+                user_id="alice",
+                organization_id=organization_id,
+                user_role="org_admin",
+                created_at=_MEMBERSHIP_TIME,
+                updated_at=_MEMBERSHIP_TIME,
+            )
+            for organization_id in organization_ids
+        ],
+    )
+
+
+async def _generate_key_as(
+    caller: LiteLLM_UserTable,
+    *,
+    role: LitellmUserRoles = LitellmUserRoles.INTERNAL_USER,
+    organization_id: str | None = None,
+) -> AsyncMock:
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=caller)
+    generate_key: Final = AsyncMock(return_value={"key": "sk-new", "user_id": "alice"})
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma_client),
+        patch("litellm.proxy.proxy_server.llm_router", None),
+        patch("litellm.proxy.proxy_server.premium_user", False),
+        patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
+        patch(  # test-quality-ok: the org row read is the database boundary
+            "litellm.proxy.management_endpoints.key_management_endpoints.get_org_object",
+            new_callable=AsyncMock,
+            return_value=MagicMock(litellm_budget_table=None),
+        ),
+        patch(  # test-quality-ok: guaranteed-throughput accounting reads every org key from the database
+            "litellm.proxy.management_endpoints.key_management_endpoints._check_org_key_limits",
+            new_callable=AsyncMock,
+        ),
+        patch(  # test-quality-ok: the key row is written by generate_key_helper_fn; its kwargs are the contract
+            "litellm.proxy.management_endpoints.key_management_endpoints.generate_key_helper_fn",
+            generate_key,
+        ),
+    ):
+        await _common_key_generation_helper(
+            data=GenerateKeyRequest(organization_id=organization_id),
+            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role.value),
+            litellm_changed_by=None,
+            team_table=None,
+        )
+    return generate_key
+
+
+@pytest.mark.parametrize("account_origin", [None, "self_signup"])
+@pytest.mark.asyncio
+async def test_a_key_made_without_an_org_by_a_single_org_member_is_bound_to_that_org(account_origin):
+    generate_key: Final = await _generate_key_as(_caller_row("org-1", account_origin=account_origin))
+
+    assert generate_key.await_args.kwargs["organization_id"] == "org-1"
+
+
+@pytest.mark.asyncio
+async def test_a_key_made_without_an_org_by_a_multi_org_member_is_refused():
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_as(_caller_row("org-1", "org-2"))
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": "organization_id is required because you belong to more than one organization"}
+
+
+@pytest.mark.asyncio
+async def test_a_public_account_without_memberships_cannot_make_keys():
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_as(_caller_row(account_origin="self_signup"))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == {"error": "Your account is not part of an organization"}
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_user_without_memberships_keeps_making_unbound_keys():
+    generate_key: Final = await _generate_key_as(_caller_row())
+
+    assert "organization_id" not in generate_key.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_org_the_caller_is_not_in_is_still_refused():
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_as(_caller_row("org-1"), organization_id="org-2")
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "Caller is not a member of organization_id=org-2"
+
+
+@pytest.mark.asyncio
+async def test_a_proxy_admin_key_made_without_an_org_stays_unbound():
+    generate_key: Final = await _generate_key_as(_caller_row("org-1"), role=LitellmUserRoles.PROXY_ADMIN)
+
+    assert "organization_id" not in generate_key.await_args.kwargs

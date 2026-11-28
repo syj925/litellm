@@ -5,15 +5,17 @@ This module contains the core login logic that can be reused across different
 login endpoints (e.g., /login and /v2/login).
 """
 
+import asyncio
 import os
 import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, assert_never, cast
 
 import jwt
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 import litellm
 from litellm._logging import verbose_proxy_logger
@@ -21,6 +23,7 @@ from litellm.constants import LITELLM_PROXY_ADMIN_NAME, LITELLM_UI_SESSION_DURAT
 from litellm.litellm_core_utils.duration_parser import duration_in_seconds
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from litellm.proxy._types import (
+    UI_TEAM_ID,
     LiteLLM_UserTable,
     LitellmUserRoles,
     ProxyErrorTypes,
@@ -37,13 +40,25 @@ from litellm.proxy.management_endpoints.key_management_endpoints import (
 )
 from litellm.proxy.management_endpoints.ui_sso import (
     get_disabled_non_admin_personal_key_creation,
+    set_session_token_cookie,
+)
+from litellm.proxy.management_helpers.account_organization import (
+    AccountOrganization,
+    AmbiguousOrganization,
+    BindTo,
+    LeaveUnbound,
+    NoOrganization,
+    account_origin_of,
+    resolve_account_organization,
 )
 from litellm.proxy.utils import (
     PrismaClient,
+    get_custom_url,
     get_server_root_path,
     hash_password,
     verify_password,
 )
+from litellm.repositories.table_repositories import OrganizationMembershipRepository
 from litellm.repositories.user_repository import UserRepository
 from litellm.secret_managers.main import get_secret_bool
 from litellm.types.proxy.ui_sso import ReturnedUITokenObject
@@ -52,6 +67,9 @@ INVALID_UI_CREDENTIALS_MESSAGE: Final = (
     "Invalid credentials used to access UI. Check 'UI_USERNAME' and 'UI_PASSWORD', or the password set for your user"
 )
 INVALID_USER_PASSWORD_MESSAGE: Final = "Invalid credentials used to access UI. Check the password set for your user"
+NO_ORGANIZATION_SESSION_MESSAGE: Final = (
+    "Your account is not part of an organization. Ask an organization admin to invite you."
+)
 
 if TYPE_CHECKING:
     from prisma import types as prisma_types
@@ -208,6 +226,63 @@ class LoginResult:
         self.user_role = user_role
         self.login_method = login_method
         self.password_reset_required = password_reset_required
+
+
+async def mint_password_session(
+    user_id: str,
+    user_email: str | None,
+    user_role: str,
+    organization_id: str | None,
+    password_reset_required: bool,
+) -> LoginResult:
+    response: Final = await generate_key_helper_fn(
+        llm_router=None,
+        request_type="key",
+        user_role=user_role,
+        duration=LITELLM_UI_SESSION_DURATION,
+        key_max_budget=litellm.max_ui_session_budget,
+        spend=0,
+        user_id=user_id,
+        team_id=UI_TEAM_ID,
+        organization_id=organization_id,
+        allowed_routes=list(PASSWORD_RESET_ALLOWED_ROUTES) if password_reset_required else None,
+        metadata={
+            **PASSWORD_SESSION_METADATA,
+            **({"password_reset_required": True} if password_reset_required else {}),
+        },
+    )
+    return LoginResult(
+        user_id=user_id,
+        key=response["token"],
+        user_email=user_email,
+        user_role=user_role,
+        login_method="username_password",
+        password_reset_required=password_reset_required,
+    )
+
+
+async def resolve_session_organization(
+    prisma_client: PrismaClient, user_id: str, user_role: str | None, account_origin: str | None
+) -> AccountOrganization:
+    if user_role in (LitellmUserRoles.PROXY_ADMIN, LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY):
+        return LeaveUnbound()
+    memberships: Final = await OrganizationMembershipRepository(prisma_client).table.find_many(
+        where={"user_id": user_id}
+    )
+    return resolve_account_organization(
+        tuple(membership.organization_id for membership in memberships),
+        account_origin,
+    )
+
+
+def session_organization_id(organization: BindTo | LeaveUnbound | AmbiguousOrganization) -> str | None:
+    match organization:
+        case BindTo(organization_id=organization_id):
+            return organization_id
+        case LeaveUnbound() | AmbiguousOrganization():
+            return None
+        case _:
+            assert_never(organization)
 
 
 async def authenticate_user(
@@ -404,14 +479,15 @@ async def _sign_in(
         _password: Final = getattr(_user_row, "password", "unknown")
 
         if _password is None:
+            await attempt.failed()
             raise ProxyException(
-                message="User has no password set. Please set a password for the user via `/user/update`.",
+                message=_invalid_credentials_message(general_settings),
                 type=ProxyErrorTypes.auth_error,
-                param="password",
+                param="invalid_credentials",
                 code=401,
             )
 
-        if verify_password(password, _password):
+        if await asyncio.to_thread(verify_password, password, _password):
             await _rehash_password_if_needed(_user_row.user_id, password, _password)
             breached_now: Final = prisma_client is not None and await screen_login_password_for_breach(
                 user_id=_user_row.user_id,
@@ -421,42 +497,38 @@ async def _sign_in(
                 prisma_client=prisma_client,
             )
             password_reset_required: Final = breached_now or getattr(_user_row, "password_reset_required", None) is True
-            if os.getenv("DATABASE_URL") is not None:
-                response = await generate_key_helper_fn(
-                    llm_router=None,
-                    request_type="key",
-                    user_role=user_role,
-                    duration=LITELLM_UI_SESSION_DURATION,
-                    key_max_budget=litellm.max_ui_session_budget,
-                    spend=0,
-                    user_id=user_id,
-                    team_id="litellm-dashboard",
-                    allowed_routes=list(PASSWORD_RESET_ALLOWED_ROUTES) if password_reset_required else None,
-                    metadata={
-                        **PASSWORD_SESSION_METADATA,
-                        **({"password_reset_required": True} if password_reset_required else {}),
-                    },
-                )
-            else:
+            if os.getenv("DATABASE_URL") is None or prisma_client is None:
                 raise ProxyException(
                     message="No Database connected. Set DATABASE_URL in .env. If set, use `--detailed_debug` to debug issue.",
                     type=ProxyErrorTypes.auth_error,
                     param="DATABASE_URL",
                     code=500,
                 )
-
-            key = response["token"]
+            organization: Final = await resolve_session_organization(
+                prisma_client=prisma_client,
+                user_id=user_id,
+                user_role=user_role,
+                account_origin=account_origin_of(_user_row),
+            )
+            if isinstance(organization, NoOrganization):
+                await attempt.succeeded()
+                raise ProxyException(
+                    message=NO_ORGANIZATION_SESSION_MESSAGE,
+                    type=ProxyErrorTypes.auth_error,
+                    param="organization_id",
+                    code=403,
+                )
+            login_result: Final = await mint_password_session(
+                user_id=user_id,
+                user_email=user_email,
+                user_role=cast(str, user_role),
+                organization_id=session_organization_id(organization),
+                password_reset_required=password_reset_required,
+            )
 
             await attempt.succeeded()
 
-            return LoginResult(
-                user_id=user_id,
-                key=key,
-                user_email=user_email,
-                user_role=cast(str, user_role),
-                login_method="username_password",
-                password_reset_required=password_reset_required,
-            )
+            return login_result
         else:
             await attempt.failed()
             raise ProxyException(
@@ -494,13 +566,13 @@ def encode_ui_session_jwt(returned_ui_token_object: ReturnedUITokenObject, maste
     master key rotates, and the session-cookie readers that require a bounded lifetime
     (the MCP interactive sign-in) reject it.
     """
-    claims: Final = {**cast(dict, returned_ui_token_object), "exp": _ui_session_exp_timestamp()}
+    claims: Final = {**returned_ui_token_object, "exp": _ui_session_exp_timestamp()}
     return jwt.encode(claims, master_key, algorithm="HS256")
 
 
 def create_ui_token_object(
     login_result: LoginResult,
-    general_settings: dict,
+    general_settings: Mapping[str, object],
     premium_user: bool,
 ) -> ReturnedUITokenObject:
     """
@@ -515,6 +587,7 @@ def create_ui_token_object(
         ReturnedUITokenObject: Token object ready for JWT encoding
     """
     disabled_non_admin_personal_key_creation: Final = get_disabled_non_admin_personal_key_creation()
+    auth_header_name: Final = general_settings.get("litellm_key_header_name", "Authorization")
 
     return ReturnedUITokenObject(
         user_id=login_result.user_id,
@@ -523,8 +596,26 @@ def create_ui_token_object(
         user_role=login_result.user_role,
         login_method=login_result.login_method,
         premium_user=premium_user,
-        auth_header_name=general_settings.get("litellm_key_header_name", "Authorization"),
+        auth_header_name=auth_header_name if isinstance(auth_header_name, str) else "Authorization",
         disabled_non_admin_personal_key_creation=disabled_non_admin_personal_key_creation,
         server_root_path=get_server_root_path(),
         password_reset_required=login_result.password_reset_required,
     )
+
+
+def issue_ui_session_response(
+    login_result: LoginResult,
+    request: Request,
+    general_settings: Mapping[str, object],
+    premium_user: bool,
+    master_key: str,
+    status_code: int,
+) -> JSONResponse:
+    jwt_token: Final = encode_ui_session_jwt(
+        create_ui_token_object(login_result=login_result, general_settings=general_settings, premium_user=premium_user),
+        master_key,
+    )
+    redirect_url: Final = get_custom_url(str(request.base_url)).rstrip("/") + "/ui?login=success"
+    response: Final = JSONResponse(content={"redirect_url": redirect_url, "token": jwt_token}, status_code=status_code)
+    set_session_token_cookie(response, request, jwt_token)
+    return response

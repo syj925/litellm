@@ -56,6 +56,15 @@ from litellm.proxy.auth.login_utils import (
 )
 from tests._master_key import MASTER_KEY
 
+
+def _prisma_with_memberships(*organization_ids: str, prisma: MagicMock | None = None) -> MagicMock:
+    client = prisma if prisma is not None else MagicMock()
+    client.db.litellm_organizationmembership.find_many = AsyncMock(
+        return_value=[SimpleNamespace(organization_id=organization_id) for organization_id in organization_ids]
+    )
+    return client
+
+
 # Successful DB-user logins schedule the background HIBP screen; disable it so
 # no test ever does live network I/O to haveibeenpwned.com from CI.
 _POLICY_NO_BREACH_CHECK = {"password_policy_check_breached_passwords": False}
@@ -312,7 +321,7 @@ async def test_authenticate_user_email_case_insensitive_login():
             return mock_user
         return None
 
-    mock_prisma_client = MagicMock()
+    mock_prisma_client = _prisma_with_memberships()
     mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(side_effect=mock_find_first)
 
     with patch.dict(
@@ -567,7 +576,7 @@ async def test_authenticate_user_database_login_with_non_ascii_password():
             return mock_user
         return None
 
-    mock_prisma_client = MagicMock()
+    mock_prisma_client = _prisma_with_memberships()
     mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(side_effect=mock_find_first)
 
     with patch.dict(
@@ -745,7 +754,7 @@ async def _db_login(throttle, username: str, password: str, *, correct: bool):
             username=username,
             password=password,
             master_key="sk-master",
-            prisma_client=MagicMock(),
+            prisma_client=_prisma_with_memberships(),
             throttle=throttle,
             general_settings=_POLICY_NO_BREACH_CHECK,
         )
@@ -1279,8 +1288,7 @@ async def test_both_credential_rejections_are_indistinguishable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_user_with_no_password_set_does_not_consume_the_budget(monkeypatch):
-    """That 401 is deterministic and guards no secret, so counting it would only let someone burn the pair."""
+async def test_a_user_with_no_password_set_is_answered_and_counted_like_a_wrong_password(monkeypatch):
     from litellm.proxy._types import ProxyException
 
     monkeypatch.setenv("UI_USERNAME", "admin")
@@ -1295,21 +1303,30 @@ async def test_a_user_with_no_password_set_does_not_consume_the_budget(monkeypat
     repo = MagicMock()
     repo.return_value.table.find_first = AsyncMock(return_value=passwordless)
 
-    with patch(  # test-quality-ok: reaches the passwordless-DB-user branch without a database
-        "litellm.proxy.auth.login_utils.UserRepository", repo
-    ):
-        for _ in range(5):
-            with pytest.raises(ProxyException) as exc:
-                await authenticate_user(
-                    username="nopass@example.com",
-                    password="x",
-                    master_key="sk-master",
-                    prisma_client=MagicMock(),
-                    throttle=throttle,
-                )
-            assert exc.value.code == "401"
+    async def _passwordless_login() -> ProxyException:
+        with (
+            patch(  # test-quality-ok: reaches the passwordless-DB-user branch without a database
+                "litellm.proxy.auth.login_utils.UserRepository", repo
+            ),
+            pytest.raises(ProxyException) as exc,
+        ):
+            await authenticate_user(
+                username="nopass@example.com",
+                password="x",
+                master_key="sk-master",
+                prisma_client=MagicMock(),
+                throttle=throttle,
+            )
+        return exc.value
 
-    assert _local_count(throttle, throttle._keys("nopass@example.com").pair_counter) == 0
+    with pytest.raises(ProxyException) as wrong_password:
+        await _db_login(_throttle(user_limit=99), "known@example.com", "wrong", correct=False)
+
+    rejections = [await _passwordless_login() for _ in range(3)]
+    assert [(r.code, r.message, r.param) for r in rejections] == [
+        ("401", wrong_password.value.message, wrong_password.value.param)
+    ] * 3
+    assert (await _passwordless_login()).code == "429"
 
 
 @pytest.mark.asyncio
@@ -2117,8 +2134,8 @@ def _db_user_row(*, password: str, password_reset_required: bool | None = None, 
     return row
 
 
-def _prisma_with_user(row) -> MagicMock:
-    mock_prisma_client = MagicMock()
+def _prisma_with_user(row, *organization_ids: str) -> MagicMock:
+    mock_prisma_client = _prisma_with_memberships(*organization_ids)
     mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(return_value=row)
     mock_prisma_client.db.litellm_usertable.update = AsyncMock(return_value=row)
     return mock_prisma_client
@@ -2223,6 +2240,167 @@ class TestPasswordResetRequiredSessionMinting:
         assert key_kwargs["allowed_routes"] == ["/user/password/change", "/session/logout", "/management/v1/users/me"]
         assert key_kwargs["metadata"] == {"login_method": "username_password", "password_reset_required": True}
         assert result.password_reset_required is True
+
+
+class TestSessionOrganizationBinding:
+    async def _login(self, row, *organization_ids: str, throttle=None) -> tuple[LoginResult, AsyncMock]:
+        with patch.dict(os.environ, _DB_LOGIN_ENV):
+            with patch(  # test-quality-ok: the minted key's organization is only observable in its kwargs
+                "litellm.proxy.auth.login_utils.generate_key_helper_fn",
+                new_callable=AsyncMock,
+                return_value={"token": "session-token"},
+            ) as mock_generate_key:
+                result = await authenticate_user(
+                    username="reset@example.com",
+                    password="Str0ng!Passw0rd",
+                    master_key=MASTER_KEY,
+                    prisma_client=_prisma_with_user(row, *organization_ids),
+                    throttle=throttle if throttle is not None else _unlimited_throttle(),
+                    general_settings=_POLICY_NO_BREACH_CHECK,
+                )
+        return result, mock_generate_key
+
+    @pytest.mark.asyncio
+    async def test_an_internal_user_with_one_membership_gets_a_session_bound_to_it(self):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+
+        result, mock_generate_key = await self._login(row, "org-1")
+
+        assert mock_generate_key.call_args.kwargs["organization_id"] == "org-1"
+        assert mock_generate_key.call_args.kwargs["metadata"] == {"login_method": "username_password"}
+        assert result.key == "session-token"
+
+    @pytest.mark.parametrize("role", [LitellmUserRoles.PROXY_ADMIN, LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY])
+    @pytest.mark.asyncio
+    async def test_a_proxy_admin_session_is_never_bound(self, role):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+        row.user_role = role
+
+        _, mock_generate_key = await self._login(row, "org-1")
+
+        assert mock_generate_key.call_args.kwargs["organization_id"] is None
+
+    @pytest.mark.parametrize("organization_ids", [(), ("org-1", "org-2")])
+    @pytest.mark.asyncio
+    async def test_a_legacy_or_multi_org_user_keeps_an_unbound_session(self, organization_ids):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+        row.metadata = {}
+
+        _, mock_generate_key = await self._login(row, *organization_ids)
+
+        assert mock_generate_key.call_args.kwargs["organization_id"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_public_account_without_memberships_is_refused_without_counting_a_failure(self):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+        row.metadata = {"account_origin": "self_signup"}
+        throttle = _throttle(user_limit=1)
+
+        rejections = []
+        for _ in range(3):
+            with pytest.raises(ProxyException) as exc:
+                await self._login(row, throttle=throttle)
+            rejections.append(exc.value)
+
+        assert [(r.code, r.message) for r in rejections] == [
+            ("403", "Your account is not part of an organization. Ask an organization admin to invite you.")
+        ] * 3
+
+    @pytest.mark.asyncio
+    async def test_a_public_account_without_memberships_gets_no_session_key(self):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+        row.metadata = {"account_origin": "org_invite"}
+
+        with patch.dict(os.environ, _DB_LOGIN_ENV):
+            with patch(  # test-quality-ok: asserting no session key was minted requires seeing the mint call
+                "litellm.proxy.auth.login_utils.generate_key_helper_fn", new_callable=AsyncMock
+            ) as mock_generate_key:
+                with pytest.raises(ProxyException):
+                    await authenticate_user(
+                        username="reset@example.com",
+                        password="Str0ng!Passw0rd",
+                        master_key=MASTER_KEY,
+                        prisma_client=_prisma_with_user(row),
+                        throttle=_unlimited_throttle(),
+                        general_settings=_POLICY_NO_BREACH_CHECK,
+                    )
+
+        mock_generate_key.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_minted_password_session_is_a_dashboard_key_for_that_account():
+    from litellm.proxy.auth.login_utils import PASSWORD_RESET_ALLOWED_ROUTES, mint_password_session
+
+    with patch(  # test-quality-ok: the key row is written by generate_key_helper_fn; its kwargs are the contract
+        "litellm.proxy.auth.login_utils.generate_key_helper_fn",
+        new_callable=AsyncMock,
+        return_value={"token": "sk-session"},
+    ) as mock_generate_key:
+        restricted = await mint_password_session(
+            user_id="u-1",
+            user_email="a@example.com",
+            user_role="internal_user",
+            organization_id="org-1",
+            password_reset_required=True,
+        )
+
+    key_kwargs = mock_generate_key.call_args.kwargs
+    assert (key_kwargs["user_id"], key_kwargs["team_id"], key_kwargs["organization_id"]) == (
+        "u-1",
+        "litellm-dashboard",
+        "org-1",
+    )
+    assert key_kwargs["allowed_routes"] == list(PASSWORD_RESET_ALLOWED_ROUTES)
+    assert key_kwargs["metadata"] == {"login_method": "username_password", "password_reset_required": True}
+    assert (restricted.key, restricted.user_role, restricted.login_method, restricted.password_reset_required) == (
+        "sk-session",
+        "internal_user",
+        "username_password",
+        True,
+    )
+
+
+def test_a_ui_session_response_carries_the_bounded_jwt_in_body_and_cookie(monkeypatch):
+    import json
+
+    import jwt
+    from fastapi import Request
+
+    from litellm.proxy.auth.login_utils import issue_ui_session_response
+
+    request = Request(
+        {
+            "type": "http",
+            "scheme": "http",
+            "server": ("proxy.local", 4000),
+            "path": "/onboarding/signup",
+            "root_path": "",
+            "headers": [(b"host", b"proxy.local:4000")],
+            "query_string": b"",
+            "client": ("10.0.0.1", 5555),
+        }
+    )
+    login_result = LoginResult(user_id="u-1", key="sk-session", user_email="a@example.com", user_role="internal_user")
+
+    monkeypatch.delenv("PROXY_BASE_URL", raising=False)
+
+    response = issue_ui_session_response(
+        login_result=login_result,
+        request=request,
+        general_settings={},
+        premium_user=False,
+        master_key="sk-master-for-tests",
+        status_code=201,
+    )
+
+    body = json.loads(response.body)
+    claims = jwt.decode(body["token"], "sk-master-for-tests", algorithms=["HS256"])
+    assert response.status_code == 201
+    assert body["redirect_url"] == "http://proxy.local:4000/ui?login=success"
+    assert (claims["key"], claims["user_id"], claims["login_method"]) == ("sk-session", "u-1", "username_password")
+    assert claims["exp"] > int(datetime.now(timezone.utc).timestamp())
+    assert f"token={body['token']}" in response.headers["set-cookie"]
 
 
 def _sha1_upper(password: str) -> str:

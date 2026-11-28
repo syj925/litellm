@@ -549,7 +549,9 @@ def _db_user(monkeypatch, email: str):
     user.last_breach_check_at = datetime.now(timezone.utc)
     repo = MagicMock()
     repo.return_value.table.find_first = AsyncMock(return_value=user)
-    monkeypatch.setattr(ps, "prisma_client", MagicMock())
+    prisma_client = MagicMock()
+    prisma_client.db.litellm_organizationmembership.find_many = AsyncMock(return_value=[])
+    monkeypatch.setattr(ps, "prisma_client", prisma_client)
     monkeypatch.setattr("litellm.proxy.auth.login_utils.UserRepository", repo)
     monkeypatch.setattr("litellm.proxy.auth.login_utils._rehash_password_if_needed", AsyncMock())
     monkeypatch.setattr(

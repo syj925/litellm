@@ -68,6 +68,7 @@ def _make_prisma(invite: MagicMock, user: MagicMock | None = None) -> MagicMock:
     prisma.db.litellm_usertable.find_unique = AsyncMock(return_value=user)
     prisma.db.litellm_usertable.update = AsyncMock(return_value=user)
     prisma.db.tx = MagicMock(return_value=_AsyncTx(prisma.db))
+    prisma.db.litellm_organizationmembership.find_many = AsyncMock(return_value=[])
     return prisma
 
 
@@ -395,7 +396,7 @@ async def test_claim_token_rejects_concurrent_reuse_before_password_write():
             "litellm.proxy.proxy_server.general_settings", _POLICY_NO_BREACH_CHECK
         ),
         patch(
-            "litellm.proxy.proxy_server.generate_key_helper_fn",
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
             new_callable=AsyncMock,
         ) as mock_generate_key,
     ):
@@ -438,7 +439,7 @@ async def test_claim_token_sets_accepted_at_after_password_written():
         ),
         patch("litellm.proxy.proxy_server.premium_user", False),
         patch(
-            "litellm.proxy.proxy_server.generate_key_helper_fn",
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
             new_callable=AsyncMock,
             return_value=mock_token_response,
         ),
@@ -517,7 +518,7 @@ async def test_claim_token_revokes_existing_ui_sessions():
         ),
         patch("litellm.proxy.proxy_server.premium_user", False),
         patch(
-            "litellm.proxy.proxy_server.generate_key_helper_fn",
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
             new_callable=AsyncMock,
             side_effect=_mint,
         ),
@@ -566,7 +567,7 @@ async def test_claim_token_rolls_back_invite_when_session_key_mint_fails():
             "litellm.proxy.proxy_server.general_settings", _POLICY_NO_BREACH_CHECK
         ),
         patch(
-            "litellm.proxy.proxy_server.generate_key_helper_fn",
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
             new_callable=AsyncMock,
             side_effect=Exception("key mint failed"),
         ),
@@ -586,6 +587,70 @@ async def test_claim_token_rolls_back_invite_when_session_key_mint_fails():
     }
     assert rollback_kwargs["data"]["accepted_at"] is None
     assert rollback_kwargs["data"]["is_accepted"] is False
+
+
+def _prisma_with_memberships(user: MagicMock, *organization_ids: str) -> MagicMock:
+    from types import SimpleNamespace
+
+    prisma = _make_prisma(_make_invite(is_accepted=False), user)
+    prisma.db.litellm_organizationmembership.find_many = AsyncMock(
+        return_value=[SimpleNamespace(organization_id=organization_id) for organization_id in organization_ids]
+    )
+    return prisma
+
+
+async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> dict:
+    from litellm.proxy.proxy_server import claim_onboarding_link
+
+    data = InvitationClaim(invitation_link="invite-abc", user_id="user-123", password="NewP@ssw0rd123")
+
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma),
+        patch("litellm.proxy.proxy_server.master_key", "sk-test"),
+        patch(  # test-quality-ok: claim_onboarding_link reads proxy_server module globals; no injection seam
+            "litellm.proxy.proxy_server.general_settings", _POLICY_NO_BREACH_CHECK
+        ),
+        patch(  # test-quality-ok: the session key row is written by generate_key_helper_fn; its kwargs are the contract
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn", mock_generate_key
+        ),
+    ):
+        return await claim_onboarding_link(data=data, request=_make_claim_request(_make_onboarding_token()))
+
+
+@pytest.mark.asyncio
+async def test_claimed_session_is_a_bounded_password_session_bound_to_the_org():
+    from litellm.proxy.auth.login_utils import PASSWORD_SESSION_METADATA
+
+    mock_generate_key = AsyncMock(return_value={"token": "sk-generated-key"})
+
+    result = await _claim(_prisma_with_memberships(_make_user(), "org-1"), mock_generate_key)
+
+    key_kwargs = mock_generate_key.call_args.kwargs
+    assert key_kwargs["metadata"] == dict(PASSWORD_SESSION_METADATA)
+    assert key_kwargs["organization_id"] == "org-1"
+    claims = jwt.decode(result["token"], "sk-test", algorithms=["HS256"])
+    assert claims["key"] == "sk-generated-key"
+    assert claims["exp"] > litellm.utils.get_utc_datetime().timestamp()
+
+
+@pytest.mark.asyncio
+async def test_claim_by_a_public_account_without_memberships_is_refused_and_released():
+    user = _make_user()
+    user.metadata = {"account_origin": "org_invite"}
+    prisma = _prisma_with_memberships(user)
+    mock_generate_key = AsyncMock(return_value={"token": "sk-generated-key"})
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _claim(prisma, mock_generate_key)
+
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail == {
+        "error": "Your account is not part of an organization. Ask an organization admin to invite you."
+    }
+    mock_generate_key.assert_not_called()
+    release = prisma.db.litellm_invitationlink.update_many.call_args_list[-1].kwargs
+    assert release["where"] == {"id": "invite-abc", "is_accepted": True}
+    assert release["data"]["is_accepted"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -689,7 +754,7 @@ async def test_claim_token_fails_open_when_hibp_unreachable(httpx_transport):
         patch("litellm.proxy.proxy_server.general_settings", {}),  # test-quality-ok: same as above
         patch("litellm.proxy.proxy_server.premium_user", False),  # test-quality-ok: same as above
         patch(  # test-quality-ok: same as above
-            "litellm.proxy.proxy_server.generate_key_helper_fn",
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
             new_callable=AsyncMock,
             return_value={"token": "sk-generated-key", "user_id": "user-123"},
         ),
