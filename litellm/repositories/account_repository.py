@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeAlias
 
 from typing_extensions import assert_never
@@ -132,7 +131,7 @@ class _TransactionalClient(Protocol):
 
 
 def _email_filter(email: str) -> Mapping[str, object]:
-    return MappingProxyType({"user_email": {"equals": email, "mode": "insensitive"}})
+    return {"user_email": {"equals": email, "mode": "insensitive"}}
 
 
 def _origin_metadata(origin: AccountOrigin) -> str:
@@ -154,7 +153,7 @@ async def _self_signup_org_is_full(tx: _AccountTransaction, organization_id: str
 
 
 def _membership_key(organization_id: str, user_id: str) -> Mapping[str, object]:
-    return MappingProxyType({"user_id_organization_id": {"user_id": user_id, "organization_id": organization_id}})
+    return {"user_id_organization_id": {"user_id": user_id, "organization_id": organization_id}}
 
 
 async def _is_last_admin_under_org_lock(tx: _AccountTransaction, organization_id: str, user_id: str) -> bool:

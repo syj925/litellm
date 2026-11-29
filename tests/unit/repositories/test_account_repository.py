@@ -6,7 +6,10 @@ from types import SimpleNamespace, TracebackType
 from typing import Final
 
 import pytest
-from pydantic import TypeAdapter
+from prisma import PrismaMethod
+from prisma import models as prisma_models
+from prisma.builder import QueryBuilder
+from pydantic import BaseModel, TypeAdapter
 
 from litellm.repositories.account_repository import (
     AccountRepository,
@@ -45,41 +48,53 @@ def _unique_key(where: Mapping[str, object]) -> Mapping[str, object]:
 
 @dataclass
 class FakeTable:
+    model: type[BaseModel]
     rows: tuple[Mapping[str, object], ...] = ()
     generated_key: str | None = None
     reads: tuple[str, ...] = ()
 
+    def _render(self, method: PrismaMethod, arguments: Mapping[str, Mapping[str, object]]) -> None:
+        _ = QueryBuilder(method=method, model=self.model, arguments=dict(arguments)).build()
+
     async def find_first(self, where: Mapping[str, object]) -> SimpleNamespace | None:
+        self._render("find_first", {"where": where})
         found: Final = next((row for row in self.rows if _matches(row, where)), None)
         return None if found is None else SimpleNamespace(**found)
 
     async def find_unique(self, where: Mapping[str, object]) -> SimpleNamespace | None:
-        return await self.find_first(where)
+        self._render("find_unique", {"where": where})
+        found: Final = next((row for row in self.rows if _matches(row, where)), None)
+        return None if found is None else SimpleNamespace(**found)
 
     async def find_many(self, where: Mapping[str, object]) -> list[SimpleNamespace]:
+        self._render("find_many", {"where": where})
         found: Final = [SimpleNamespace(**row) for row in self.rows if _matches(row, where)]
         self.reads = (*self.reads, "find_many")
         await asyncio.sleep(0)
         return found
 
     async def count(self, where: Mapping[str, object]) -> int:
+        self._render("count", {"where": where})
         counted: Final = sum(1 for row in self.rows if _matches(row, where))
         self.reads = (*self.reads, "count")
         await asyncio.sleep(0)
         return counted
 
     async def update(self, where: Mapping[str, object], data: Mapping[str, object]) -> SimpleNamespace | None:
+        self._render("update", {"where": where, "data": data})
         key: Final = _unique_key(where)
         self.rows = tuple({**row, **data} if _matches(row, key) else row for row in self.rows)
         return await self.find_first(key)
 
     async def delete(self, where: Mapping[str, object]) -> SimpleNamespace | None:
+        self._render("delete", {"where": where})
         key: Final = _unique_key(where)
         deleted: Final = await self.find_first(key)
         self.rows = tuple(row for row in self.rows if not _matches(row, key))
         return deleted
 
     async def create(self, data: Mapping[str, object]) -> SimpleNamespace:
+        self._render("create", {"data": data})
         generated: Final = (
             {} if self.generated_key is None else {self.generated_key: f"{self.generated_key}-{len(self.rows) + 1}"}
         )
@@ -90,11 +105,19 @@ class FakeTable:
 
 @dataclass
 class FakeDb:
-    litellm_usertable: FakeTable = field(default_factory=FakeTable)
-    litellm_budgettable: FakeTable = field(default_factory=lambda: FakeTable(generated_key="budget_id"))
-    litellm_organizationtable: FakeTable = field(default_factory=FakeTable)
-    litellm_organizationmembership: FakeTable = field(default_factory=FakeTable)
-    litellm_invitationlink: FakeTable = field(default_factory=lambda: FakeTable(generated_key="id"))
+    litellm_usertable: FakeTable = field(default_factory=lambda: FakeTable(prisma_models.LiteLLM_UserTable))
+    litellm_budgettable: FakeTable = field(
+        default_factory=lambda: FakeTable(prisma_models.LiteLLM_BudgetTable, generated_key="budget_id")
+    )
+    litellm_organizationtable: FakeTable = field(
+        default_factory=lambda: FakeTable(prisma_models.LiteLLM_OrganizationTable)
+    )
+    litellm_organizationmembership: FakeTable = field(
+        default_factory=lambda: FakeTable(prisma_models.LiteLLM_OrganizationMembership)
+    )
+    litellm_invitationlink: FakeTable = field(
+        default_factory=lambda: FakeTable(prisma_models.LiteLLM_InvitationLink, generated_key="id")
+    )
     raw_calls: tuple[tuple[object, ...], ...] = ()
     held_locks: frozenset[tuple[object, ...]] = frozenset()
     lock_released: asyncio.Condition = field(default_factory=asyncio.Condition)
