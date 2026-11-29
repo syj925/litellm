@@ -2445,3 +2445,31 @@ async def test_a_custom_auth_proxy_that_skips_common_checks_still_stamps_the_key
 
     assert key.effective_channel_group_id == "aws-bedrock"
     assert key.billing_multiplier == pytest.approx(1.2)
+
+
+@pytest.mark.asyncio
+async def test_a_custom_auth_proxy_that_skips_common_checks_still_refuses_a_grouped_key_the_files_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy._types import ProxyException, UserAPIKeyAuth
+    from litellm.proxy.auth.user_api_key_auth import run_centralized_common_checks
+    from starlette.requests import Request as StarletteRequest
+
+    monkeypatch.setattr(proxy_server, "user_custom_auth", AsyncMock())
+    monkeypatch.setattr(proxy_server, "general_settings", {})
+    monkeypatch.setattr(proxy_server, "master_key", "sk-master")
+    monkeypatch.setattr(proxy_server, "prisma_client", MagicMock())
+    monkeypatch.setattr(
+        proxy_server, "user_api_key_cache", await _cached_group_and_org(group_ratio=1.0, org_discount=1.0)
+    )
+
+    with pytest.raises(ProxyException, match="Keys in group aws-bedrock cannot use /v1/files") as denial:
+        await run_centralized_common_checks(
+            user_api_key_auth_obj=UserAPIKeyAuth(api_key="sk-key", channel_group_id="aws-bedrock"),
+            request=StarletteRequest({"type": "http", "method": "POST", "path": "/v1/files", "headers": []}),
+            request_data={},
+            route="/v1/files",
+        )
+
+    assert str(denial.value.code) == "403"

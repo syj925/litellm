@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from itertools import chain
+from itertools import chain, product
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Generic, Literal, NoReturn, Optional, Protocol, TypeAlias
 
@@ -1239,7 +1239,7 @@ async def common_checks(
         allowed_routes=LiteLLMRoutes.passthrough_routes_wildcard.value,
     ) or request_dispatched_to_pass_through_endpoint(request)
     if valid_token is not None:
-        check_channel_group_route(route, _typed_request_body(request_body), valid_token, pass_through_route)
+        check_channel_group_route(route, request, _typed_request_body(request_body), valid_token)
     headers_only: Final = (
         RouteChecks.check_route_access(
             route=route,
@@ -5829,37 +5829,87 @@ def check_channel_group_models(models: tuple[str, ...], valid_token: UserAPIKeyA
             ) from denial
 
 
-_CHANNEL_GROUP_REFUSED_ROUTES: Final = (
-    "/v1/files",
-    "/files",
-    "/v1/files/*",
-    "/files/*",
-    "/v1/batches",
-    "/batches",
-    "/v1/batches/*",
-    "/batches/*",
-    "/v1/messages/batches",
-    "/v1/messages/batches/*",
+def _routes(prefixes: tuple[str, ...], operations: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(f"{prefix}{operation}" for prefix, operation in product(prefixes, operations))
+
+
+_CHANNEL_GROUP_ROUTES: Final = (
+    *_routes(
+        ("", "/v1", "/engines/{model}", "/openai/deployments/{model}"),
+        ("/chat/completions", "/completions", "/embeddings"),
+    ),
+    *_routes(("", "/v1", "/openai/deployments/{model}"), ("/images/generations", "/images/edits")),
+    *_routes(("", "/v1"), ("/audio/speech", "/audio/transcriptions")),
+    *_routes(("", "/v1", "/v2"), ("/rerank",)),
+    *_routes(("", "/claude_code_gateway"), ("/v1/messages", "/v1/messages/count_tokens")),
+    *_routes(
+        ("/responses", "/v1/responses", "/openai/v1/responses"),
+        ("", "/compact", "/input_tokens", "/{response_id}", "/{response_id}/cancel", "/{response_id}/input_items"),
+    ),
+    "/utils/token_counter",
+    *MODEL_LIST_ROUTES,
+    *LiteLLMRoutes.model_info_routes.value,
+    *LiteLLMRoutes.trace_telemetry_routes.value,
+    *(route for route in LiteLLMRoutes.anthropic_routes.value if route.startswith("/claude-code/")),
 )
+"""The LLM routes a grouped key may call: those whose handlers pick a deployment through the router, which keeps a
+grouped request in its group, and those that reach no provider at all."""
+
+_UNLISTED_LLM_ROUTES: Final = (
+    "/evals",
+    "/evals/*",
+    "/v1/evals",
+    "/v1/evals/*",
+    "/queue/*",
+    "/fine_tuning/*",
+    "/v1/fine_tuning/*",
+    "/videos/*",
+    "/v1/videos/*",
+    "/v1/skills/*",
+    "/v1/indexes",
+    "/v1/indexes/*",
+)
+
+_GROUP_ESCAPING_BODY_FIELDS: Final = (*clientside_credential_keys, "user_config")
+
+
+def _without_leading_path_param(route_template: str) -> str:
+    first_segment, _, rest = route_template.removeprefix("/").partition("/")
+    return f"/{rest}" if first_segment.startswith("{") else route_template
+
+
+def _reaches_llm_providers(route: str, route_template: str | None) -> bool:
+    candidates: Final = (route, *(() if route_template is None else (_without_leading_path_param(route_template),)))
+    return any(
+        RouteChecks.is_llm_api_route(route=candidate)
+        or RouteChecks.check_route_access(route=candidate, allowed_routes=_UNLISTED_LLM_ROUTES)
+        for candidate in candidates
+    )
 
 
 def check_channel_group_route(
-    route: str, request_body: Mapping[str, object], valid_token: UserAPIKeyAuth, pass_through_route: bool
+    route: str, request: Request, request_body: Mapping[str, object], valid_token: UserAPIKeyAuth
 ) -> None:
-    """Provider pass-through, files and batches, and client-side credentials reach a deployment without the router's
-    channel group filter, so a grouped key may not use them."""
+    """A grouped key may call only the LLM routes in ``_CHANNEL_GROUP_ROUTES``, matched on the handler's route template
+    so a provider-prefixed alias can't pass for a listed route. Every other LLM route, pass-through included, reaches
+    providers without the router's channel group filter."""
     group_id: Final = valid_token.effective_channel_group_id
     if group_id is None:
         return
-    refused: Final = (
-        pass_through_route
-        or RouteChecks.check_route_access(route=route, allowed_routes=_CHANNEL_GROUP_REFUSED_ROUTES)
-        or (
-            RouteChecks.is_llm_api_route(route=route)
-            and any(credential in request_body for credential in clientside_credential_keys)
-        )
+    route_template: Final = get_request_route_template(request)
+    pass_through: Final = request_dispatched_to_pass_through_endpoint(request) or (
+        route_template is None
+        and RouteChecks.check_route_access(route=route, allowed_routes=LiteLLMRoutes.passthrough_routes_wildcard.value)
     )
-    if refused:
+    listed: Final = not pass_through and RouteChecks.check_route_access(
+        route=route_template or route, allowed_routes=_CHANNEL_GROUP_ROUTES
+    )
+    escapes_group: Final = (
+        any(field in request_body for field in _GROUP_ESCAPING_BODY_FIELDS)
+        if listed
+        else pass_through or _reaches_llm_providers(route, route_template)
+    )
+    if escapes_group:
         raise ProxyException(
             message=f"Keys in group {group_id} cannot use {route} with this request",
             type=ProxyErrorTypes.auth_error,

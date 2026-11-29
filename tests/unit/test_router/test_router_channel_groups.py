@@ -187,3 +187,29 @@ async def test_a_deployment_priced_by_its_admin_keeps_its_own_price_in_a_group()
     assert response._hidden_params["response_cost"] == pytest.approx(
         usage.prompt_tokens * 1.0 + usage.completion_tokens * 2.0
     )
+
+
+async def _direct_provider_call(**kwargs: object) -> str:
+    return "called the provider with the proxy's own credentials"
+
+
+@pytest.mark.asyncio
+async def test_a_grouped_request_never_falls_back_to_the_proxys_own_credentials() -> None:
+    router: Final = _two_channel_router()
+
+    with pytest.raises(litellm.BadRequestError, match="official-only has no deployments in group aws-bedrock"):
+        await router._ageneric_api_call_with_fallbacks(
+            original_function=_direct_provider_call,
+            passthrough_on_no_deployment=True,
+            model="official-only",
+            metadata={"user_api_key_channel_group": "aws-bedrock"},
+            num_retries=0,
+        )
+    with pytest.raises(litellm.BadRequestError, match="needs a deployment in group aws-bedrock"):
+        await router._init_containers_api_endpoints(
+            original_function=_direct_provider_call, metadata={"user_api_key_channel_group": "aws-bedrock"}
+        )
+
+    assert await router._init_containers_api_endpoints(original_function=_direct_provider_call) == (
+        "called the provider with the proxy's own credentials"
+    )

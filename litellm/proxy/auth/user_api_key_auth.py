@@ -66,6 +66,7 @@ from litellm.proxy.auth.auth_checks import (  # noqa: F401  # legacy module expo
     can_object_call_model,
     can_project_access_model,
     can_team_access_model,
+    check_channel_group_route,
     check_end_user_budget,
     common_checks,
     delete_cache_key_object,
@@ -3672,6 +3673,7 @@ async def run_centralized_common_checks(
             user_api_key_cache=user_api_key_cache,
             proxy_logging_obj=proxy_logging_obj,
         )
+        check_channel_group_route(route, request, request_data, user_api_key_auth_obj)
         return
 
     parent_otel_span: Final = user_api_key_auth_obj.parent_otel_span

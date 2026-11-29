@@ -2691,3 +2691,79 @@ async def test_a_grouped_key_is_refused_routes_the_group_filter_does_not_cover(
         await _grouped_common_checks("aws-bedrock", request_body, route=route)
 
     assert str(denial.value.code) == str(status.HTTP_403_FORBIDDEN)
+
+
+def _routed_request(route: str, route_template: str | None) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": route,
+            "headers": [],
+            "query_string": b"",
+            **({"route": SimpleNamespace(path=route_template)} if route_template is not None else {}),
+        }
+    )
+
+
+def _check_grouped_route(
+    route: str, route_template: str | None, request_body: Mapping[str, object], group_id: str | None = "aws-bedrock"
+) -> None:
+    from litellm.proxy.auth.auth_checks import check_channel_group_route
+
+    check_channel_group_route(route, _routed_request(route, route_template), request_body, _grouped_key(group_id))
+
+
+@pytest.mark.parametrize(
+    ("route", "route_template"),
+    [
+        ("/x/v1/files", "/{provider}/v1/files"),
+        ("/x/v1/batches/batch_1", "/{provider}/v1/batches/{batch_id:path}"),
+        ("/v1/containers", "/v1/containers"),
+        ("/v1/containers/cntr_1/files", "/v1/containers/{container_id}/files"),
+        ("/v1/evals", "/v1/evals"),
+        ("/v1/assistants", "/v1/assistants"),
+        ("/v1/moderations", "/v1/moderations"),
+        ("/v1/skills", "/v1/skills"),
+        ("/v1/videos", "/v1/videos"),
+        ("/v1/vector_stores", "/v1/vector_stores"),
+        ("/v1/fine_tuning/jobs/ft_1", "/v1/fine_tuning/jobs/{fine_tuning_job_id:path}"),
+        ("/openai/v1/chat/completions", "/openai/{endpoint:path}"),
+        ("/my-server/mcp", "/{mcp_server_name}/mcp"),
+    ],
+)
+def test_a_grouped_key_is_refused_every_llm_route_the_group_filter_does_not_cover(
+    route: str, route_template: str
+) -> None:
+    with pytest.raises(ProxyException, match="Keys in group aws-bedrock cannot use") as denial:
+        _check_grouped_route(route, route_template, {})
+
+    assert str(denial.value.code) == str(status.HTTP_403_FORBIDDEN)
+    _check_grouped_route(route, route_template, {}, group_id=None)
+
+
+@pytest.mark.parametrize(
+    ("route", "route_template"),
+    [
+        ("/v1/chat/completions", "/v1/chat/completions"),
+        ("/openai/deployments/claude/chat/completions", "/openai/deployments/{model:path}/chat/completions"),
+        ("/v1/messages", "/v1/messages"),
+        ("/v1/messages/count_tokens", "/v1/messages/count_tokens"),
+        ("/v1/responses", "/v1/responses"),
+        ("/v1/responses/resp_1", "/v1/responses/{response_id}"),
+        ("/v1/responses/input_tokens", "/v1/responses/input_tokens"),
+        ("/v1/embeddings", "/v1/embeddings"),
+        ("/v1/models", "/v1/models"),
+        ("/key/info", "/key/info"),
+        ("/spend/logs", "/spend/logs"),
+        ("/channel_group/catalog", "/channel_group/catalog"),
+    ],
+)
+def test_a_grouped_key_may_call_routed_llm_routes_and_every_management_route(route: str, route_template: str) -> None:
+    _check_grouped_route(route, route_template, {"model": "claude-sonnet-5-5"})
+
+
+@pytest.mark.parametrize("field", ["api_key", "api_base", "base_url", "user_config"])
+def test_a_grouped_key_may_not_bring_its_own_credentials_or_router_to_a_routed_route(field: str) -> None:
+    with pytest.raises(ProxyException, match="Keys in group aws-bedrock cannot use"):
+        _check_grouped_route("/v1/chat/completions", "/v1/chat/completions", {"model": "claude", field: "x"})

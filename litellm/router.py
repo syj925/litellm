@@ -250,6 +250,7 @@ from litellm.router_utils.add_retry_fallback_headers import (
 from litellm.router_utils.channel_group_filter import (
     get_request_channel_group,
     pool_in_channel_group,
+    refuse_grouped_call_without_deployment,
     single_in_channel_group,
 )
 from litellm.router_utils.client_initalization_utils import InitalizeCachedClient, MaxParallelRequestsLimit
@@ -6618,7 +6619,7 @@ class Router(DeprecatedRouterMembers):
                         )
                     )
             except Exception as e:
-                if passthrough_on_no_deployment:
+                if passthrough_on_no_deployment and get_request_channel_group(kwargs) is None:
                     return await original_generic_function(model=model, **kwargs)
                 raise e
 
@@ -8716,6 +8717,7 @@ class Router(DeprecatedRouterMembers):
                 **kwargs,
             )
 
+        refuse_grouped_call_without_deployment("containers", kwargs)
         return await original_function(**kwargs)
 
     async def _init_responses_api_endpoints(

@@ -62,3 +62,13 @@ def pool_in_channel_group(
             message=f"model={model} has no deployments in group {group_id}", model=model, llm_provider=""
         )
     return pool
+
+
+def refuse_grouped_call_without_deployment(model: str, request_kwargs: Mapping[str, object]) -> None:
+    """A call that would reach a provider with the proxy's own credentials instead of a deployment's is refused for a
+    grouped request, since no deployment means no channel group."""
+    group_id: Final = get_request_channel_group(request_kwargs)
+    if group_id is not None:
+        raise BadRequestError(
+            message=f"model={model} needs a deployment in group {group_id}", model=model, llm_provider=""
+        )
