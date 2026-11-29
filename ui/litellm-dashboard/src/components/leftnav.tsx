@@ -66,6 +66,7 @@ import {
   User,
   Users,
   Wallet,
+  Waypoints,
   Wrench,
   Workflow,
 } from "lucide-react";
@@ -85,6 +86,7 @@ import {
 } from "../utils/roles";
 import BetaBadge from "./BetaBadge";
 import { customerMenuGroups } from "./nav/CustomerNav";
+import type { MenuGroup, MenuItem } from "./nav/menuTypes";
 import SidebarAccountMenu from "./SidebarAccountMenu/SidebarAccountMenu";
 import SidebarUsageCard from "./SidebarUsageCard";
 import { routeSegmentForPathname, uiHref } from "@/utils/uiHref";
@@ -110,24 +112,7 @@ interface SidebarProps {
   allowVectorStoresForTeamAdmins?: boolean;
 }
 
-export interface MenuItem {
-  key: string;
-  page: string;
-  route?: string;
-  label: string | React.ReactNode;
-  roles?: string[];
-  children?: MenuItem[];
-  icon?: React.ReactNode;
-  external_url?: string;
-  /** Opens the section's own sub-navigation in the sidebar instead of expanding in place. */
-  drillIn?: boolean;
-}
-
-export interface MenuGroup {
-  groupLabel: string;
-  items: MenuItem[];
-  roles?: string[];
-}
+export type { MenuGroup, MenuItem } from "./nav/menuTypes";
 
 export interface MenuVisibilityContext {
   userRole: string;
@@ -385,6 +370,13 @@ const menuGroups: MenuGroup[] = [
         label: "Rate Limit Tiers",
         icon: <Layers {...ICON} />,
         roles: all_admin_roles,
+      },
+      {
+        key: "channel-groups",
+        page: "channel-groups",
+        label: "Channel Groups",
+        icon: <Waypoints {...ICON} />,
+        roles: proxyAdminTierRoles,
       },
     ],
   },

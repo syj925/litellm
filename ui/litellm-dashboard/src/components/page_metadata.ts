@@ -35,6 +35,7 @@ export const pageDescriptions: Record<string, string> = {
   "spend-limits": "Your budgets and how much of each you have spent, for you, your organization, teams and keys",
   "cache-analysis": "How much of your input is served from the prompt cache and which keys miss it",
   "rate-limit-tiers": "Define rate-limit tiers with per-model request and token limits for organizations",
+  "channel-groups": "Group deployments into channels and set each channel's price ratio",
   budgets: "Set and monitor spending budgets",
   api_ref: "Browse API documentation and endpoints",
   "model-hub-table": "Explore available AI models and providers",

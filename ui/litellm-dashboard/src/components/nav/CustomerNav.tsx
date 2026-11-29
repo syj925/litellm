@@ -1,5 +1,5 @@
 import { projectReaderRoles } from "@/app/(dashboard)/hooks/projects/projectAccess";
-import type { MenuGroup } from "@/components/leftnav";
+import type { MenuGroup } from "./menuTypes";
 import { all_admin_roles, rolesWithWriteAccess } from "@/utils/roles";
 import {
   Activity,
