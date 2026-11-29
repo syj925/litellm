@@ -1287,6 +1287,14 @@ describe("CreateKey", () => {
       expect(screen.getByRole("dialog", { name: "Create New Key" })).toBeInTheDocument();
     });
 
+    it("calls the button and the create form Create API key for a customer", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      renderCreateKey();
+      await userEvent.click(screen.getByRole("button", { name: "Create API key" }));
+
+      expect(await screen.findByRole("dialog", { name: "Create API key" })).toBeInTheDocument();
+    });
+
     it("names the created key dialog", async () => {
       await openModal();
       await nameTheKey();

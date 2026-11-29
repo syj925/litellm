@@ -114,7 +114,7 @@ test.describe("Team Admin - Member permissions", () => {
 
       const keyAlias = `e2e-perm-key-${stamp}`;
       await navigateToPage(memberPage, Page.ApiKeys);
-      await memberPage.getByRole("button", { name: /Create New Key/i }).click();
+      await memberPage.getByRole("button", { name: /Create API key/i }).click();
       await expect(memberPage.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
       await memberPage.getByLabel(/Key Name/).fill(keyAlias);
 
