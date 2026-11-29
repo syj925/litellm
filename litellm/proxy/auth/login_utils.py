@@ -11,11 +11,12 @@ import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, assert_never, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import jwt
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from typing_extensions import assert_never
 
 import litellm
 from litellm._logging import verbose_proxy_logger

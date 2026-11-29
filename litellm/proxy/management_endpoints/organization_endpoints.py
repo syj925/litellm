@@ -23,7 +23,6 @@ from typing import (
     Final,
     NamedTuple,
     Protocol,
-    assert_never,
     cast,  # noqa: TID251  # prisma types Json columns as fields.Json but reads back plain python values
     overload,
 )
@@ -31,7 +30,7 @@ from typing import (
 import fastapi
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ConfigDict, TypeAdapter
-from typing_extensions import ReadOnly, TypedDict
+from typing_extensions import ReadOnly, TypedDict, assert_never
 
 from litellm._logging import verbose_proxy_logger
 from litellm._uuid import uuid
@@ -1252,6 +1251,7 @@ async def info_organization(
     "/organization/info",
     tags=["organization management"],
     dependencies=[Depends(user_api_key_auth)],
+    responses={200: {"model": list[LiteLLM_OrganizationTable]}},
 )
 async def deprecated_info_organization(
     data: OrganizationRequest,

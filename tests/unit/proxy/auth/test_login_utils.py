@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from litellm.proxy.auth.login_throttle import LoginThrottle
 
 
-def _unlimited_throttle():
+def _unlimited_throttle() -> "LoginThrottle":
     """A throttle wired to real in-memory stores with limits no test can reach."""
     from litellm.caching.in_memory_cache import InMemoryCache
     from litellm.proxy.auth.login_throttle import LoginThrottle
@@ -1288,7 +1288,9 @@ async def test_both_credential_rejections_are_indistinguishable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_user_with_no_password_set_is_answered_and_counted_like_a_wrong_password(monkeypatch):
+async def test_a_user_with_no_password_set_is_answered_and_counted_like_a_wrong_password(
+    monkeypatch: pytest.MonkeyPatch,
+):
     from litellm.proxy._types import ProxyException
 
     monkeypatch.setenv("UI_USERNAME", "admin")
@@ -2134,7 +2136,7 @@ def _db_user_row(*, password: str, password_reset_required: bool | None = None, 
     return row
 
 
-def _prisma_with_user(row, *organization_ids: str) -> MagicMock:
+def _prisma_with_user(row: MagicMock | None, *organization_ids: str) -> MagicMock:
     mock_prisma_client = _prisma_with_memberships(*organization_ids)
     mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(return_value=row)
     mock_prisma_client.db.litellm_usertable.update = AsyncMock(return_value=row)
@@ -2243,7 +2245,9 @@ class TestPasswordResetRequiredSessionMinting:
 
 
 class TestSessionOrganizationBinding:
-    async def _login(self, row, *organization_ids: str, throttle=None) -> tuple[LoginResult, AsyncMock]:
+    async def _login(
+        self, row: MagicMock, *organization_ids: str, throttle: "LoginThrottle | None" = None
+    ) -> tuple[LoginResult, AsyncMock]:
         with patch.dict(os.environ, _DB_LOGIN_ENV):
             with patch(  # test-quality-ok: the minted key's organization is only observable in its kwargs
                 "litellm.proxy.auth.login_utils.generate_key_helper_fn",
@@ -2272,7 +2276,7 @@ class TestSessionOrganizationBinding:
 
     @pytest.mark.parametrize("role", [LitellmUserRoles.PROXY_ADMIN, LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY])
     @pytest.mark.asyncio
-    async def test_a_proxy_admin_session_is_never_bound(self, role):
+    async def test_a_proxy_admin_session_is_never_bound(self, role: LitellmUserRoles):
         row = _db_user_row(password="Str0ng!Passw0rd")
         row.user_role = role
 
@@ -2282,7 +2286,7 @@ class TestSessionOrganizationBinding:
 
     @pytest.mark.parametrize("organization_ids", [(), ("org-1", "org-2")])
     @pytest.mark.asyncio
-    async def test_a_legacy_or_multi_org_user_keeps_an_unbound_session(self, organization_ids):
+    async def test_a_legacy_or_multi_org_user_keeps_an_unbound_session(self, organization_ids: tuple[str, ...]):
         row = _db_user_row(password="Str0ng!Passw0rd")
         row.metadata = {}
 
@@ -2296,11 +2300,12 @@ class TestSessionOrganizationBinding:
         row.metadata = {"account_origin": "self_signup"}
         throttle = _throttle(user_limit=1)
 
-        rejections = []
-        for _ in range(3):
+        async def _refused() -> ProxyException:
             with pytest.raises(ProxyException) as exc:
                 await self._login(row, throttle=throttle)
-            rejections.append(exc.value)
+            return exc.value
+
+        rejections: Final = [await _refused() for _ in range(3)]
 
         assert [(r.code, r.message) for r in rejections] == [
             ("403", "Your account is not part of an organization. Ask an organization admin to invite you.")
@@ -2361,7 +2366,7 @@ async def test_a_minted_password_session_is_a_dashboard_key_for_that_account():
     )
 
 
-def test_a_ui_session_response_carries_the_bounded_jwt_in_body_and_cookie(monkeypatch):
+def test_a_ui_session_response_carries_the_bounded_jwt_in_body_and_cookie(monkeypatch: pytest.MonkeyPatch):
     import json
 
     import jwt
@@ -2394,7 +2399,7 @@ def test_a_ui_session_response_carries_the_bounded_jwt_in_body_and_cookie(monkey
         status_code=201,
     )
 
-    body = json.loads(response.body)
+    body = json.loads(bytes(response.body))
     claims = jwt.decode(body["token"], "sk-master-for-tests", algorithms=["HS256"])
     assert response.status_code == 201
     assert body["redirect_url"] == "http://proxy.local:4000/ui?login=success"

@@ -19430,10 +19430,11 @@ def _users_with_org_memberships(*users: tuple[str, str, tuple[str, ...]]) -> Asy
     )
 
     def matches(row: SimpleNamespace, lookup: Mapping[str, object]) -> bool:
-        email_lookup: Final = lookup.get("user_email")
-        if isinstance(email_lookup, Mapping):
-            return row.user_email.lower() == str(email_lookup["equals"]).lower()
-        return row.user_id == lookup["user_id"]
+        match lookup:
+            case {"user_email": {"equals": str() as email}}:
+                return row.user_email.lower() == email.lower()
+            case _:
+                return row.user_id == lookup["user_id"]
 
     async def find_many(
         where: Mapping[str, Sequence[Mapping[str, object]]], include: object = None

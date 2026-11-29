@@ -585,9 +585,17 @@ class TestModelManagementAuthChecks:
     @pytest.mark.parametrize(
         ("self_signup", "caller_role", "refused"),
         [
-            ({"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}, "internal_user", True),
-            ({"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}, "proxy_admin", False),
-            ({"enabled": False}, "internal_user", False),
+            (
+                {"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0},
+                LitellmUserRoles.INTERNAL_USER,
+                True,
+            ),
+            (
+                {"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0},
+                LitellmUserRoles.PROXY_ADMIN,
+                False,
+            ),
+            ({"enabled": False}, LitellmUserRoles.INTERNAL_USER, False),
         ],
         ids=["team-admin-with-signup", "proxy-admin-with-signup", "team-admin-without-signup"],
     )
@@ -596,7 +604,7 @@ class TestModelManagementAuthChecks:
         self,
         monkeypatch: pytest.MonkeyPatch,
         self_signup: dict[str, object],
-        caller_role: str,
+        caller_role: LitellmUserRoles,
         refused: bool,
         write: str,
     ) -> None:

@@ -3,7 +3,7 @@ import json
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType, SimpleNamespace
-from typing import TYPE_CHECKING, Final, Mapping, Optional, cast
+from typing import TYPE_CHECKING, Final, Mapping
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1725,7 +1725,8 @@ async def test_organization_member_add_by_an_org_admin_is_refused_before_any_loo
     with pytest.raises(ProxyException) as exc_info:
         await organization_member_add(
             data=OrganizationMemberAddRequest(
-                organization_id="org-1", member=OrgMember(role="internal_user", user_id="default_user_id")
+                organization_id="org-1",
+                member=OrgMember(role=LitellmUserRoles.INTERNAL_USER, user_id="default_user_id"),
             ),
             http_request=MagicMock(),
             user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
@@ -1913,6 +1914,7 @@ async def test_member_invite_is_throttled_per_org() -> None:
         )
 
     assert exc_info.value.status_code == 429
+    assert exc_info.value.headers is not None
     assert int(exc_info.value.headers["Retry-After"]) > 0
     assert [row["user_email"] for row in client.db.litellm_usertable.rows] == ["first@example.com"]
 
@@ -2013,13 +2015,15 @@ async def test_the_last_org_admin_cannot_remove_themselves(
 async def test_the_last_org_admin_cannot_be_demoted(
     monkeypatch: pytest.MonkeyPatch, org_admin_of_org_1: "UserAPIKeyAuth", admin_ids: tuple[str, ...], refused: bool
 ) -> None:
-    from litellm.proxy._types import OrganizationMemberUpdateRequest
+    from litellm.proxy._types import LitellmUserRoles, OrganizationMemberUpdateRequest
     from litellm.proxy.management_endpoints.organization_endpoints import organization_member_update
 
     db: Final = _org_admin_member_db(admin_ids)
     monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", db)
     demote = organization_member_update(
-        data=OrganizationMemberUpdateRequest(organization_id="org-1", user_id="owner-1", role="internal_user"),
+        data=OrganizationMemberUpdateRequest(
+            organization_id="org-1", user_id="owner-1", role=LitellmUserRoles.INTERNAL_USER
+        ),
         user_api_key_dict=org_admin_of_org_1,
     )
 

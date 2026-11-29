@@ -7,6 +7,7 @@ enterprise (premium) license check, but should still be applied so that
 users can intentionally clear previously-set fields.
 """
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -430,17 +431,18 @@ class TestAdminCanInviteUser:
         assert result is False
 
 
+_INVITE_TARGET: Final = InviteTarget(
+    user_id="invitee",
+    user_role=LitellmUserRoles.INTERNAL_USER.value,
+    has_password=False,
+    sso_user_id=None,
+    org_ids=frozenset({"org-1"}),
+    team_org_ids=("org-1",),
+)
+
+
 def _invite_target(**overrides: object) -> InviteTarget:
-    fields: Final = {
-        "user_id": "invitee",
-        "user_role": LitellmUserRoles.INTERNAL_USER.value,
-        "has_password": False,
-        "sso_user_id": None,
-        "org_ids": frozenset({"org-1"}),
-        "team_org_ids": ("org-1",),
-        **overrides,
-    }
-    return InviteTarget(**fields)
+    return dataclasses.replace(_INVITE_TARGET, **overrides)
 
 
 _ADMIN_IDS: Final = frozenset({"default_user_id", "env-admin"})
@@ -455,7 +457,7 @@ _ADMIN_IDS: Final = frozenset({"default_user_id", "env-admin"})
         _invite_target(user_role=None),
         _invite_target(user_id="default_user_id"),
         _invite_target(user_id="env-admin"),
-        _invite_target(org_ids=frozenset()),
+        _invite_target(org_ids=frozenset[str]()),
         _invite_target(org_ids=frozenset({"org-1", "outside-org"})),
         _invite_target(team_org_ids=("org-1", "outside-org")),
         _invite_target(team_org_ids=(None,)),
@@ -500,7 +502,7 @@ def _rows_matching(rows: tuple[SimpleNamespace, ...], where: Mapping[str, object
     return [row for row in rows if all(matches(row, column, condition) for column, condition in where.items())]
 
 
-def _invite_db(*, target_password: str | None) -> SimpleNamespace:
+def _invite_db(*, target_password: str | None) -> MagicMock:
     memberships: Final = (
         SimpleNamespace(user_id="org-admin", organization_id="org-1", user_role=LitellmUserRoles.ORG_ADMIN.value),
         SimpleNamespace(user_id="invitee", organization_id="org-1", user_role=LitellmUserRoles.INTERNAL_USER.value),
@@ -526,7 +528,7 @@ def _invite_db(*, target_password: str | None) -> SimpleNamespace:
     async def find_teams(where: Mapping[str, object]) -> list[SimpleNamespace]:
         return _rows_matching(teams, where)
 
-    return SimpleNamespace(
+    return MagicMock(
         db=SimpleNamespace(
             litellm_usertable=SimpleNamespace(find_unique=find_user),
             litellm_organizationmembership=SimpleNamespace(find_many=find_memberships),

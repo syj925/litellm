@@ -67,6 +67,7 @@ from litellm.proxy.utils import (  # noqa: F401  # legacy module exports
     _premium_user_check,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     premium_user_check,
 )
+from litellm.repositories.chunked_in import find_many_in
 from litellm.repositories.table_repositories import OrganizationMembershipRepository
 from litellm.repositories.team_repository import TeamRepository
 from litellm.repositories.user_repository import UserRepository
@@ -434,11 +435,7 @@ async def load_invite_target(user_id: str, prisma_client: "PrismaClient") -> Inv
     )
     if user is None:
         return None
-    teams: Final = (
-        await TeamRepository(prisma_client).table.find_many(where={"team_id": {"in": list(user.teams)}})
-        if user.teams
-        else ()
-    )
+    teams: Final = await find_many_in(TeamRepository(prisma_client).table, "team_id", user.teams)
     return InviteTarget(
         user_id=user.user_id,
         user_role=user.user_role,

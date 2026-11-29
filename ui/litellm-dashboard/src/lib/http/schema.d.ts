@@ -35571,6 +35571,55 @@ export interface components {
             user_role?: string | null;
         };
         /**
+         * LiteLLM_OrganizationTable
+         * @description Represents user-controllable params for a LiteLLM_OrganizationTable record
+         */
+        LiteLLM_OrganizationTable: {
+            /** Budget Id */
+            budget_id: string;
+            /** Created By */
+            created_by: string;
+            litellm_budget_table?: components["schemas"]["LiteLLM_BudgetTable"] | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Model Spend
+             * @default {}
+             */
+            model_spend: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Models
+             * @default []
+             */
+            models: string[];
+            object_permission?: components["schemas"]["LiteLLM_ObjectPermissionTable"] | null;
+            /** Object Permission Id */
+            object_permission_id?: string | null;
+            /** Organization Alias */
+            organization_alias?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Rate Limit Overrides */
+            rate_limit_overrides?: {
+                [key: string]: components["schemas"]["TierModelLimit"];
+            } | null;
+            /**
+             * Spend
+             * @default 0
+             */
+            spend: number;
+            /** Tier Id */
+            tier_id?: string | null;
+            /** Updated By */
+            updated_by: string;
+            /** Users */
+            users?: components["schemas"]["LiteLLM_UserTable"][] | null;
+        };
+        /**
          * LiteLLM_OrganizationTableWithMembers
          * @description Returned by the /organization/info endpoint and /organization/list endpoint
          */
@@ -69042,7 +69091,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LiteLLM_OrganizationTable"][];
                 };
             };
             /** @description Validation Error */

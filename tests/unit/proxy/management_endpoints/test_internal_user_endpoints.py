@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -998,7 +998,11 @@ async def test_new_user_license_gate_counts_only_billable_users(mocker):
     ],
 )
 @pytest.mark.parametrize("requested_role", [LitellmUserRoles.INTERNAL_USER, LitellmUserRoles.PROXY_ADMIN])
-async def test_new_user_is_refused_for_every_caller_but_a_proxy_admin(mocker, caller_role, requested_role):
+async def test_new_user_is_refused_for_every_caller_but_a_proxy_admin(
+    mocker: MockerFixture,
+    caller_role: LitellmUserRoles,
+    requested_role: Literal[LitellmUserRoles.INTERNAL_USER, LitellmUserRoles.PROXY_ADMIN],
+) -> None:
     from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
 
     mocker.patch("litellm.proxy.proxy_server.prisma_client", mocker.MagicMock())
@@ -1071,17 +1075,19 @@ async def test_new_user_admin_can_set_permissions(mocker):
     "limit_key",
     ["max_batch_file_records", "max_batch_file_uploads_per_day", "max_file_downloads_per_minute"],
 )
-async def test_new_user_by_proxy_admin_passes_batch_limits_to_the_created_key(mocker, limit_key):
+async def test_new_user_by_proxy_admin_passes_batch_limits_to_the_created_key(
+    mocker: MockerFixture, limit_key: str
+) -> None:
     from litellm.proxy.management_endpoints.internal_user_endpoints import new_user
 
     mock_prisma_client = mocker.MagicMock()
 
-    async def mock_count(*args, **kwargs):
+    async def mock_count(*args: object, **kwargs: object) -> int:
         return 5
 
     mock_prisma_client.db.litellm_usertable.count = mock_count
 
-    async def mock_check(*_args, **_kwargs):
+    async def mock_check(*_args: object, **_kwargs: object) -> None:
         return None
 
     mocker.patch(
@@ -1099,7 +1105,7 @@ async def test_new_user_by_proxy_admin_passes_batch_limits_to_the_created_key(mo
 
     created_with: list[dict[str, object]] = []
 
-    async def stub_helper(**kwargs):
+    async def stub_helper(**kwargs: object) -> dict[str, object]:
         created_with.append(kwargs)
         return {"user_id": "alice", "key": "sk-alice", "expires": None}
 

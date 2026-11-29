@@ -3007,10 +3007,10 @@ def _org_admin_route_check(route: str, method: str = "POST") -> None:
     request.query_params = {}
     RouteChecks.non_proxy_admin_allowed_routes_check(
         user_obj=_make_org_admin_user("org-1"),
-        _user_role=LitellmUserRoles.INTERNAL_USER.value,
+        _user_role=LitellmUserRoles.INTERNAL_USER,
         route=route,
         request=request,
-        valid_token=UserAPIKeyAuth(user_id="org-admin-user", user_role=LitellmUserRoles.INTERNAL_USER.value),
+        valid_token=UserAPIKeyAuth(user_id="org-admin-user", user_role=LitellmUserRoles.INTERNAL_USER),
         request_data={"organization_id": "org-1"},
     )
 

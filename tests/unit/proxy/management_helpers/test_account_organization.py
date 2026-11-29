@@ -13,12 +13,12 @@ from litellm.proxy.management_helpers.account_organization import (
 
 
 @pytest.mark.parametrize("account_origin", [None, "self_signup"])
-def test_a_single_membership_binds_to_that_organization(account_origin):
+def test_a_single_membership_binds_to_that_organization(account_origin: str | None):
     assert resolve_account_organization(("org-a",), account_origin) == BindTo(organization_id="org-a")
 
 
 @pytest.mark.parametrize("account_origin", ["self_signup", "org_invite"])
-def test_a_public_account_without_memberships_has_no_organization(account_origin):
+def test_a_public_account_without_memberships_has_no_organization(account_origin: str):
     assert resolve_account_organization((), account_origin) == NoOrganization()
 
 
@@ -27,7 +27,7 @@ def test_a_legacy_user_without_memberships_stays_unbound():
 
 
 @pytest.mark.parametrize("account_origin", [None, "self_signup"])
-def test_two_memberships_are_ambiguous(account_origin):
+def test_two_memberships_are_ambiguous(account_origin: str | None):
     assert resolve_account_organization(("org-a", "org-b"), account_origin) == AmbiguousOrganization()
 
 
@@ -43,5 +43,5 @@ def test_two_memberships_are_ambiguous(account_origin):
         (None, None),
     ],
 )
-def test_account_origin_is_read_from_the_user_rows_metadata(user_row, expected):
+def test_account_origin_is_read_from_the_user_rows_metadata(user_row: object, expected: str | None):
     assert account_origin_of(user_row) == expected

@@ -9,6 +9,7 @@ Covers the security behavior of:
 """
 
 import hashlib
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -292,7 +293,7 @@ async def test_claim_token_rejects_mismatched_user_id():
 
     assert exc_info.value.status_code == 401
     assert "does not match" in exc_info.value.detail["error"]
-    assert "user-123" not in exc_info.value.detail["error"]
+    assert "user-123" not in str(exc_info.value.detail)
 
 
 @pytest.mark.asyncio
@@ -602,7 +603,7 @@ def _prisma_with_memberships(user: MagicMock, *organization_ids: str) -> MagicMo
     return prisma
 
 
-async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> dict:
+async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> str:
     from litellm.proxy.proxy_server import claim_onboarding_link
 
     data = InvitationClaim(invitation_link="invite-abc", user_id="user-123", password="NewP@ssw0rd123")
@@ -617,7 +618,10 @@ async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> dict:
             "litellm.proxy.auth.login_utils.generate_key_helper_fn", mock_generate_key
         ),
     ):
-        return await claim_onboarding_link(data=data, request=_make_claim_request(_make_onboarding_token()))
+        response: Final = await claim_onboarding_link(data=data, request=_make_claim_request(_make_onboarding_token()))
+    token: Final = response["token"]
+    assert isinstance(token, str)
+    return token
 
 
 @pytest.mark.asyncio
@@ -626,12 +630,12 @@ async def test_claimed_session_is_a_bounded_password_session_bound_to_the_org():
 
     mock_generate_key = AsyncMock(return_value={"token": "sk-generated-key"})
 
-    result = await _claim(_prisma_with_memberships(_make_user(), "org-1"), mock_generate_key)
+    token = await _claim(_prisma_with_memberships(_make_user(), "org-1"), mock_generate_key)
 
     key_kwargs = mock_generate_key.call_args.kwargs
     assert key_kwargs["metadata"] == dict(PASSWORD_SESSION_METADATA)
     assert key_kwargs["organization_id"] == "org-1"
-    claims = jwt.decode(result["token"], "sk-test", algorithms=["HS256"])
+    claims = jwt.decode(token, "sk-test", algorithms=["HS256"])
     assert claims["key"] == "sk-generated-key"
     assert claims["exp"] > litellm.utils.get_utc_datetime().timestamp()
 
@@ -671,13 +675,16 @@ def _prisma_for_invite_from(*, inviter_role: str, target_password: str | None) -
         SimpleNamespace(user_id="inviter-1", organization_id="org-1", user_role="org_admin"),
         SimpleNamespace(user_id="user-123", organization_id="org-1", user_role="internal_user"),
     )
+
+    def find_user(where: Mapping[str, str], include: object = None) -> SimpleNamespace | MagicMock | None:
+        return users.get(where["user_id"])
+
+    def find_memberships(where: Mapping[str, str]) -> list[SimpleNamespace]:
+        return [m for m in memberships if all(getattr(m, k) == v for k, v in where.items())]
+
     prisma = _make_prisma(invite, target)
-    prisma.db.litellm_usertable.find_unique = AsyncMock(
-        side_effect=lambda where, include=None: users.get(where["user_id"])
-    )
-    prisma.db.litellm_organizationmembership.find_many = AsyncMock(
-        side_effect=lambda where: [m for m in memberships if all(getattr(m, k) == v for k, v in where.items())]
-    )
+    prisma.db.litellm_usertable.find_unique = AsyncMock(side_effect=find_user)
+    prisma.db.litellm_organizationmembership.find_many = AsyncMock(side_effect=find_memberships)
     prisma.db.litellm_teamtable.find_many = AsyncMock(return_value=[])
     return prisma
 
@@ -708,9 +715,9 @@ async def test_claim_of_a_still_permitted_invite_sets_the_password(
 ) -> None:
     prisma = _prisma_for_invite_from(inviter_role=inviter_role, target_password=target_password)
 
-    result = await _claim(prisma, AsyncMock(return_value={"token": "sk-generated-key"}))
+    token = await _claim(prisma, AsyncMock(return_value={"token": "sk-generated-key"}))
 
-    assert jwt.decode(result["token"], "sk-test", algorithms=["HS256"])["key"] == "sk-generated-key"
+    assert jwt.decode(token, "sk-test", algorithms=["HS256"])["key"] == "sk-generated-key"
     prisma.db.litellm_usertable.update.assert_called_once()
 
 
@@ -738,7 +745,7 @@ async def test_get_token_refuses_a_link_that_expired_earlier_the_same_day() -> N
         await onboarding(invite_link="invite-abc", request=MagicMock())
 
     assert exc_info.value.status_code == 401
-    assert "expired" in exc_info.value.detail["error"]
+    assert exc_info.value.detail == {"error": "Invitation link has expired."}
 
 
 @pytest.mark.asyncio
@@ -756,7 +763,7 @@ async def test_claim_token_refuses_a_link_that_expired_earlier_the_same_day() ->
         await claim_onboarding_link(data=data, request=_make_claim_request(_make_onboarding_token()))
 
     assert exc_info.value.status_code == 401
-    assert "expired" in exc_info.value.detail["error"]
+    assert exc_info.value.detail == {"error": "Invitation link has expired."}
     prisma.db.litellm_usertable.update.assert_not_called()
 
 

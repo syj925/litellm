@@ -780,11 +780,11 @@ from litellm.proxy.management_endpoints.request_error_endpoints import (
 from litellm.proxy.management_endpoints.router_settings_endpoints import (
     router as router_settings_router,
 )
-from litellm.proxy.management_endpoints.signup_endpoints import router as signup_router
-from litellm.proxy.management_endpoints.signup_endpoints import self_signup_startup_warnings
 from litellm.proxy.management_endpoints.session_endpoints import (
     router as session_management_router,
 )
+from litellm.proxy.management_endpoints.signup_endpoints import router as signup_router
+from litellm.proxy.management_endpoints.signup_endpoints import self_signup_startup_warnings
 from litellm.proxy.management_endpoints.sso.saml_sso import SAML_AUTHN_REQUEST_TTL_SECONDS
 from litellm.proxy.management_endpoints.subscription_accounts import (
     router as subscription_accounts_router,
@@ -18794,18 +18794,19 @@ async def login_v2(request: Request):
         username: Final = str(body.get("username"))
         password: Final = str(body.get("password"))
 
+        settings: Final = general_settings_view()
         login_result: Final = await authenticate_user(
             username=username,
             password=password,
             master_key=master_key,
             prisma_client=prisma_client,
-            throttle=LoginThrottle.from_request(request, general_settings, redis_usage_cache),
-            general_settings=general_settings,
+            throttle=LoginThrottle.from_request(request, settings, redis_usage_cache),
+            general_settings=settings,
         )
 
         returned_ui_token_object: Final = create_ui_token_object(
             login_result=login_result,
-            general_settings=general_settings,
+            general_settings=settings,
             premium_user=premium_user,
         )
 
@@ -18866,18 +18867,19 @@ async def login_v3(request: Request):
         username: Final = str(body.get("username"))
         password: Final = str(body.get("password"))
 
+        settings: Final = general_settings_view()
         login_result: Final = await authenticate_user(
             username=username,
             password=password,
             master_key=master_key,
             prisma_client=prisma_client,
-            throttle=LoginThrottle.from_request(request, general_settings, redis_usage_cache),
-            general_settings=general_settings,
+            throttle=LoginThrottle.from_request(request, settings, redis_usage_cache),
+            general_settings=settings,
         )
 
         returned_ui_token_object: Final = create_ui_token_object(
             login_result=login_result,
-            general_settings=general_settings,
+            general_settings=settings,
             premium_user=premium_user,
         )
 
@@ -19169,7 +19171,9 @@ async def _generate_onboarding_ui_session_token(user_obj: _UserTableRow) -> str:
         password_reset_required=False,
     )
     return encode_ui_session_jwt(
-        create_ui_token_object(login_result=login_result, general_settings=general_settings, premium_user=premium_user),
+        create_ui_token_object(
+            login_result=login_result, general_settings=general_settings_view(), premium_user=premium_user
+        ),
         master_key,
     )
 

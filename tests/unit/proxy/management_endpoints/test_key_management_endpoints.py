@@ -23511,7 +23511,7 @@ async def _generate_key_as(
     *,
     role: LitellmUserRoles = LitellmUserRoles.INTERNAL_USER,
     organization_id: str | None = None,
-) -> AsyncMock:
+) -> Mapping[str, object]:
     prisma_client: Final = MagicMock()
     prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=caller)
     generate_key: Final = AsyncMock(return_value={"key": "sk-new", "user_id": "alice"})
@@ -23536,19 +23536,21 @@ async def _generate_key_as(
     ):
         await _common_key_generation_helper(
             data=GenerateKeyRequest(organization_id=organization_id),
-            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role.value),
+            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role),
             litellm_changed_by=None,
             team_table=None,
         )
-    return generate_key
+    saved: Final = generate_key.await_args
+    assert saved is not None
+    return saved.kwargs
 
 
 @pytest.mark.parametrize("account_origin", [None, "self_signup"])
 @pytest.mark.asyncio
-async def test_a_key_made_without_an_org_by_a_single_org_member_is_bound_to_that_org(account_origin):
-    generate_key: Final = await _generate_key_as(_caller_row("org-1", account_origin=account_origin))
+async def test_a_key_made_without_an_org_by_a_single_org_member_is_bound_to_that_org(account_origin: str | None):
+    saved: Final = await _generate_key_as(_caller_row("org-1", account_origin=account_origin))
 
-    assert generate_key.await_args.kwargs["organization_id"] == "org-1"
+    assert saved["organization_id"] == "org-1"
 
 
 @pytest.mark.asyncio
@@ -23571,9 +23573,9 @@ async def test_a_public_account_without_memberships_cannot_make_keys():
 
 @pytest.mark.asyncio
 async def test_a_legacy_user_without_memberships_keeps_making_unbound_keys():
-    generate_key: Final = await _generate_key_as(_caller_row())
+    saved: Final = await _generate_key_as(_caller_row())
 
-    assert "organization_id" not in generate_key.await_args.kwargs
+    assert "organization_id" not in saved
 
 
 @pytest.mark.asyncio
@@ -23587,6 +23589,6 @@ async def test_an_explicit_org_the_caller_is_not_in_is_still_refused():
 
 @pytest.mark.asyncio
 async def test_a_proxy_admin_key_made_without_an_org_stays_unbound():
-    generate_key: Final = await _generate_key_as(_caller_row("org-1"), role=LitellmUserRoles.PROXY_ADMIN)
+    saved: Final = await _generate_key_as(_caller_row("org-1"), role=LitellmUserRoles.PROXY_ADMIN)
 
-    assert "organization_id" not in generate_key.await_args.kwargs
+    assert "organization_id" not in saved

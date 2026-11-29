@@ -3,12 +3,13 @@ import os
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Annotated, Final, Literal, NoReturn, Protocol, TypeAlias, assert_never
+from typing import Annotated, Final, Literal, NoReturn, Protocol, TypeAlias
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from typing_extensions import assert_never
 
 from litellm._logging import verbose_proxy_logger
 from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable
