@@ -4,6 +4,7 @@ import { act, renderWithProviders, screen, testQueryClient, waitFor } from "../.
 import type { Team } from "../key_team_helpers/key_list";
 import { keyCreateCall, keyCreateServiceAccountCall, modelAvailableCall, userFilterUICall } from "../networking";
 import { toast } from "@/lib/toast";
+import type { ChannelGroupCatalog } from "@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog";
 import CreateKey from "./create_key_button";
 
 const state = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   organizations: [] as { organization_id: string; organization_alias: string }[],
   accessGroups: [] as { access_group_id: string; access_group_name: string }[],
   projects: [] as { project_id: string; project_alias: string; team_id?: string; models?: string[] }[],
+  channelGroupCatalog: undefined as ChannelGroupCatalog | undefined,
 }));
 
 vi.mock("@/lib/toast", () => ({
@@ -61,6 +63,9 @@ vi.mock("@/app/(dashboard)/hooks/teams/useTeams", () => ({
     isFetchingNextPage: false,
     isLoading: false,
   }),
+}));
+vi.mock("@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog", () => ({
+  useChannelGroupCatalog: () => ({ data: state.channelGroupCatalog }),
 }));
 vi.mock("@/app/(dashboard)/hooks/accessGroups/useAccessGroups", () => ({
   useAccessGroups: () => ({ data: state.accessGroups, isLoading: false, isError: false }),
@@ -237,6 +242,7 @@ describe("CreateKey", () => {
     state.organizations = [];
     state.projects = [];
     state.accessGroups = [];
+    state.channelGroupCatalog = undefined;
     vi.mocked(keyCreateCall).mockClear().mockResolvedValue({ key: "sk-created", soft_budget: null });
     vi.mocked(keyCreateServiceAccountCall)
       .mockClear()
@@ -868,6 +874,100 @@ describe("CreateKey", () => {
       await submit();
 
       expect((await createdPayload()).key_type).toBe("management");
+    });
+  });
+
+  describe("channel group", () => {
+    const CATALOG: ChannelGroupCatalog = {
+      organization_id: "org-1",
+      discount_multiplier: 0.9,
+      groups: [
+        {
+          group_id: "claude-official",
+          display_name: "Claude 官转",
+          description: "Direct Anthropic API",
+          price_ratio: 1,
+          effective_multiplier: 0.9,
+          model_names: ["claude-sonnet", "claude-haiku"],
+        },
+        {
+          group_id: "aws-bedrock",
+          display_name: "AWS Bedrock",
+          description: "Claude on AWS Bedrock",
+          price_ratio: 1,
+          effective_multiplier: 0.9,
+          model_names: ["claude-sonnet"],
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      state.channelGroupCatalog = CATALOG;
+      vi.mocked(modelAvailableCall).mockResolvedValue({
+        data: [{ id: "claude-sonnet" }, { id: "claude-haiku" }, { id: "gpt-4" }],
+      });
+    });
+
+    it("shows each group's description and the customer's discounted price", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      await openModal();
+
+      expect(await screen.findByRole("radio", { name: /^AWS Bedrock/ })).toBeInTheDocument();
+      expect(screen.getByText("Claude on AWS Bedrock")).toBeInTheDocument();
+      expect(screen.getAllByText("10% off list price · 1 model")).toHaveLength(1);
+    });
+
+    it("blocks a customer's submit until a group is chosen, then sends the group", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      await openModal();
+      await nameTheKey();
+      expect(screen.queryByRole("radio", { name: /^No group/ })).not.toBeInTheDocument();
+      await submit();
+
+      expect(await screen.findByText("Choose a group for this key")).toBeInTheDocument();
+      expect(vi.mocked(keyCreateCall)).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("radio", { name: /^AWS Bedrock/ }));
+      await submit();
+
+      expect((await createdPayload()).channel_group_id).toBe("aws-bedrock");
+    });
+
+    it("narrows the model options to the chosen group's models", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      await openModal();
+      await userEvent.click(await screen.findByRole("radio", { name: /^AWS Bedrock/ }));
+      await userEvent.click(await screen.findByLabelText("Models"));
+
+      expect(await screen.findByRole("option", { name: "claude-sonnet" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "claude-haiku" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "gpt-4" })).not.toBeInTheDocument();
+    });
+
+    it("drops already-picked models the newly chosen group does not offer", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      await openModal();
+      await nameTheKey();
+      await userEvent.click(await screen.findByRole("radio", { name: /^Claude 官转/ }));
+      await userEvent.click(await screen.findByLabelText("Models"));
+      await userEvent.click(await screen.findByRole("option", { name: "claude-haiku" }));
+      await userEvent.click(await screen.findByRole("option", { name: "claude-sonnet" }));
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(screen.getByRole("radio", { name: /^AWS Bedrock/ }));
+      await submit();
+
+      const payload = await createdPayload();
+      expect(payload.channel_group_id).toBe("aws-bedrock");
+      expect(payload.models).toEqual(["claude-sonnet"]);
+    });
+
+    it("lets a proxy admin create an ungrouped key", async () => {
+      await openModal();
+      await nameTheKey();
+      expect(screen.getByRole("radio", { name: /^No group/ })).toBeChecked();
+      await submit();
+
+      expect((await createdPayload()).channel_group_id).toBeUndefined();
     });
   });
 

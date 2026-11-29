@@ -1,6 +1,7 @@
 "use client";
 import { useTerminology } from "@/contexts/TerminologyContext";
 import { keyKeys } from "@/app/(dashboard)/hooks/keys/useKeys";
+import { useChannelGroupCatalog } from "@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog";
 import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
 import { useProjects } from "@/app/(dashboard)/hooks/projects/useProjects";
 import { useTags } from "@/app/(dashboard)/hooks/tags/useTags";
@@ -32,6 +33,8 @@ import { isAdminRole, isProxyAdminRole, rolesWithWriteAccess } from "../../utils
 import AgentSelector from "../agent_management/AgentSelector";
 import SkillSelector from "../skills/SkillSelector";
 import AccessGroupSelector from "../common_components/AccessGroupSelector";
+import { ChannelGroupCards } from "../channel_groups/ChannelGroupCards";
+import { keyNeedsChannelGroup, modelsOfferedInGroup } from "../channel_groups/channelGroupSelection";
 import BudgetDurationDropdown from "../common_components/budget_duration_dropdown";
 import SchemaFormFields from "../common_components/check_openapi_schema";
 import KeyLifecycleSettings from "../common_components/KeyLifecycleSettings";
@@ -296,6 +299,14 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
   const [agentsList, setAgentsList] = useState<{ agent_id: string; agent_name: string }[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const selectedModels: string[] = (useWatch({ control: form.control, name: "models" }) as string[] | undefined) ?? [];
+  const { data: channelGroupCatalog } = useChannelGroupCatalog();
+  const channelGroups = channelGroupCatalog?.groups ?? [];
+  const selectedChannelGroupId = useWatch({ control: form.control, name: "channel_group_id" }) as
+    | string
+    | null
+    | undefined;
+  const selectedChannelGroup = channelGroups.find((group) => group.group_id === selectedChannelGroupId);
+  const channelGroupRequired = keyNeedsChannelGroup(userRole, channelGroups);
   const teamAdminEditableFields = parseTeamAdminEditableFields(uiSettingsData?.values);
   const keyOwnerViewer = { userRole, userId: userID, teamAdminEditableFields, teams };
   const ownerScope = anotherUserScope(keyOwnerViewer);
@@ -672,12 +683,18 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
     ...(selectedProjectId === null && !selectedCreateKeyTeam
       ? [{ value: "all-proxy-models", label: "All Proxy Models" }]
       : []),
-    ...modelsToPick.map((model) => ({
+    ...modelsOfferedInGroup(modelsToPick, selectedChannelGroup).map((model) => ({
       value: model,
       label: getModelDisplayName(model),
       disabled: hasAllModelsSentinel(selectedModels),
     })),
   ];
+
+  const changeChannelGroup = (write: FieldWrite) => (groupId: string | null) => {
+    write(groupId ?? undefined);
+    const group = channelGroups.find((candidate) => candidate.group_id === groupId);
+    form.setValue("models", modelsOfferedInGroup(selectedModels, group));
+  };
 
   const changeKeyType = (write: FieldWrite) => (value: string) => {
     write(value);
@@ -952,6 +969,35 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
                   >
                     {(control) => <Input {...control} value={(control.value as string | undefined) ?? ""} />}
                   </MountedFormField>
+
+                  {channelGroups.length > 0 && (
+                    <MountedFormField
+                      label={
+                        <span>
+                          Group{" "}
+                          <SimpleTooltip content="The group decides which upstream channel serves this key's requests and the price it is billed at">
+                            <Info className="ml-1 inline size-3.5 align-text-bottom" />
+                          </SimpleTooltip>
+                        </span>
+                      }
+                      name="channel_group_id"
+                      className="mt-4"
+                      required={channelGroupRequired}
+                      rules={requiredRule(channelGroupRequired, "Choose a group for this key")}
+                    >
+                      {(control) => (
+                        <ChannelGroupCards
+                          id={control.id}
+                          groups={channelGroups}
+                          value={control.value as string | null | undefined}
+                          onChange={changeChannelGroup(control.onChange)}
+                          allowNoGroup={!channelGroupRequired}
+                          ariaInvalid={control["aria-invalid"] === "true" ? true : undefined}
+                          ariaDescribedBy={control["aria-describedby"]}
+                        />
+                      )}
+                    </MountedFormField>
+                  )}
 
                   <MountedFormField
                     label={

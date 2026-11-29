@@ -48,6 +48,7 @@ export interface KeyResponse {
   user_id: string;
   team_id: string | null;
   project_id: string | null;
+  channel_group_id?: string | null;
   max_parallel_requests: number;
   metadata: Record<string, unknown>;
   tpm_limit: number;

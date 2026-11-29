@@ -32,6 +32,25 @@ vi.mock("@/app/(dashboard)/hooks/organizations/useOrganizations", () => ({
   useOrganizations: () => ({ data: [] }),
 }));
 
+vi.mock("@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog", () => ({
+  useChannelGroupCatalog: () => ({
+    data: {
+      organization_id: null,
+      discount_multiplier: 1,
+      groups: [
+        {
+          group_id: "aws-bedrock",
+          display_name: "AWS Bedrock",
+          description: null,
+          price_ratio: 1,
+          effective_multiplier: 1,
+          model_names: [],
+        },
+      ],
+    },
+  }),
+}));
+
 vi.mock("@/app/(dashboard)/hooks/teams/useTeamMemberBudgets", () => ({
   useTeamMemberBudgets: vi.fn().mockReturnValue({}),
 }));
@@ -711,5 +730,53 @@ describe("KeyInfoView handleKeyUpdate organization", () => {
     });
     expect(keyUpdateCallMock.mock.calls[0][1]).not.toHaveProperty("organization_id");
     expect(shownOrganization()).toHaveTextContent("org-1");
+  });
+});
+
+describe("KeyInfoView handleKeyUpdate channel group", () => {
+  const renderGroupedKey = (channelGroupId: string | null) => {
+    mockUseAuthorized.mockReturnValue({ accessToken: "access_abc", userId: "user_1", userRole: "Admin" });
+    return render(
+      <KeyInfoView
+        keyId="tok_123"
+        onClose={() => {}}
+        keyData={{ ...baseKeyData, channel_group_id: channelGroupId } as unknown as KeyResponse}
+        onKeyDataUpdate={() => {}}
+        teams={[]}
+      />,
+    );
+  };
+
+  const submitEditForm = (formValues: Record<string, unknown>) => {
+    fireEvent.click(screen.getByText("Edit Settings"));
+    Object.assign(globalThis, { __TEST_FORM_VALUES: formValues });
+    fireEvent.click(screen.getByText("Mock Submit"));
+  };
+
+  it("shows the key's group by its display name", () => {
+    renderGroupedKey("aws-bedrock");
+
+    expect(screen.getByText("AWS Bedrock")).toBeInTheDocument();
+    expect(screen.queryByText("aws-bedrock")).not.toBeInTheDocument();
+  });
+
+  it("sends a changed group", async () => {
+    keyUpdateCallMock.mockResolvedValueOnce({ ...baseKeyData, channel_group_id: "aws-bedrock" });
+    renderGroupedKey("claude-official");
+
+    submitEditForm({ token: "tok_123", channel_group_id: "aws-bedrock" });
+
+    await waitFor(() => expect(keyUpdateCallMock).toHaveBeenCalledTimes(1));
+    expect(keyUpdateCallMock.mock.calls[0][1]).toHaveProperty("channel_group_id", "aws-bedrock");
+  });
+
+  it("leaves an unchanged group out so editing other fields never re-validates it", async () => {
+    keyUpdateCallMock.mockResolvedValueOnce({ ...baseKeyData });
+    renderGroupedKey(null);
+
+    submitEditForm({ token: "tok_123", key_alias: "renamed", channel_group_id: null });
+
+    await waitFor(() => expect(keyUpdateCallMock).toHaveBeenCalledTimes(1));
+    expect(keyUpdateCallMock.mock.calls[0][1]).not.toHaveProperty("channel_group_id");
   });
 });

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseSelectOption, renderWithProviders, testQueryClient } from "../../../tests/test-utils";
 import { KeyResponse } from "../key_team_helpers/key_list";
 import { MODEL_MAX_BUDGET_PREMIUM_HINT } from "../key_team_helpers/ModelMaxBudgetEditor";
@@ -14,7 +14,13 @@ import {
   modelAvailableCall,
   vectorStoreListCall,
 } from "../networking";
+import type { ChannelGroupCatalog } from "@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog";
 import { KeyEditView } from "./key_edit_view";
+
+const channelGroupState = vi.hoisted(() => ({ catalog: undefined as ChannelGroupCatalog | undefined }));
+vi.mock("@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog", () => ({
+  useChannelGroupCatalog: () => ({ data: channelGroupState.catalog }),
+}));
 
 const can = vi.fn();
 vi.mock("@/app/(dashboard)/hooks/useCan", () => ({
@@ -259,6 +265,55 @@ describe("KeyEditView", () => {
     last_rotation_at: undefined,
     key_rotation_at: undefined,
   };
+  describe("channel group", () => {
+    const groupEntry = (groupId: string, displayName: string) => ({
+      group_id: groupId,
+      display_name: displayName,
+      description: null,
+      price_ratio: 1,
+      effective_multiplier: 1,
+      model_names: ["claude-sonnet"],
+    });
+
+    beforeEach(() => {
+      channelGroupState.catalog = {
+        organization_id: null,
+        discount_multiplier: 1,
+        groups: [groupEntry("claude-official", "Claude 官转"), groupEntry("aws-bedrock", "AWS Bedrock")],
+      };
+    });
+
+    afterEach(() => {
+      channelGroupState.catalog = undefined;
+    });
+
+    it("lets a customer move their key to another group", async () => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      renderWithProviders(
+        <KeyEditView
+          keyData={{ ...MOCK_KEY_DATA, channel_group_id: "claude-official" }}
+          onCancel={() => {}}
+          onSubmit={onSubmit}
+          accessToken="test-token"
+          userID="default_user_id"
+          userRole="Internal User"
+        />,
+      );
+
+      expect(screen.getByRole("radio", { name: /^Claude 官转/ })).toBeChecked();
+      expect(screen.queryByRole("radio", { name: /^No group/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: /^AWS Bedrock/ }));
+      fireEvent.click(screen.getByText("Save Changes"));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ channel_group_id: "aws-bedrock" }),
+          expect.any(Array),
+        );
+      });
+    });
+  });
+
   describe("router settings", () => {
     const UNSUPPORTED_STORED_FIELD = { tag_routing_prefix: "team-" };
     const STORED_ROUTER_SETTINGS = {

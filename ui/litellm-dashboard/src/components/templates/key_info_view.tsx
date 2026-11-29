@@ -34,6 +34,7 @@ import DeleteResourceModal from "../common_components/DeleteResourceModal";
 import RouterSettingsSummary from "../common_components/RouterSettingsSummary";
 import { hasRouterSettings } from "../common_components/routerSettingsPayload";
 import { extractLoggingSettings, formatMetadataForDisplay, stripTagsFromMetadata } from "../key_info_utils";
+import { ChannelGroupName } from "../channel_groups/ChannelGroupName";
 import { KeyResponse } from "../key_team_helpers/key_list";
 import LoggingSettingsView from "../logging_settings_view";
 import { toast } from "@/lib/toast";
@@ -243,6 +244,10 @@ export default function KeyInfoView({
 
       if ((formValues.organization_id || null) === keyOrganizationId(currentKeyData)) {
         delete formValues.organization_id;
+      }
+
+      if ((formValues.channel_group_id ?? null) === (currentKeyData.channel_group_id ?? null)) {
+        delete formValues.channel_group_id;
       }
 
       // Handle max budget empty string
@@ -987,6 +992,13 @@ export default function KeyInfoView({
                   <div>
                     <p className="text-sm font-medium">Organization</p>
                     <p className="text-sm">{keyOrganizationId(currentKeyData) || "Not Set"}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-medium">Group</p>
+                    <p className="text-sm">
+                      <ChannelGroupName groupId={currentKeyData.channel_group_id} fallback="Not Set" />
+                    </p>
                   </div>
 
                   <div>

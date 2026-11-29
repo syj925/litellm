@@ -27,6 +27,7 @@ import {
 } from "@/components/shared/table_cells";
 import { orgDetailHref, teamDetailHref } from "@/utils/entityLinks";
 
+import { ChannelGroupName } from "../channel_groups/ChannelGroupName";
 import { KeyResponse, Team } from "../key_team_helpers/key_list";
 import { Organization } from "../networking";
 import { KEY_RATE_LIMIT_SORT_FIELDS } from "../key_team_helpers/key_sorting";
@@ -194,6 +195,15 @@ export const getKeyTableColumns = ({
         />
       );
     },
+  },
+  {
+    id: "channel_group",
+    accessorKey: "channel_group_id",
+    meta: { title: "Group" },
+    header: "Group",
+    size: 130,
+    enableSorting: false,
+    cell: (info) => <ChannelGroupName groupId={info.getValue() as string | null | undefined} fallback="-" />,
   },
   {
     id: "user",

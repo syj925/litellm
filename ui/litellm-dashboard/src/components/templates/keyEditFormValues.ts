@@ -53,6 +53,7 @@ export interface KeyEditFormValues {
   organization_id?: string | null;
   team_id?: string | null;
   project_id?: string | null;
+  channel_group_id?: string | null;
   logging_settings?: unknown[];
   metadata?: string;
   duration?: string | null;
@@ -112,6 +113,7 @@ export const toKeyEditFormValues = (keyData: KeyResponse): KeyEditFormValues => 
   organization_id: keyOrganizationId(keyData),
   team_id: keyData.team_id,
   project_id: keyData.project_id,
+  channel_group_id: keyData.channel_group_id ?? undefined,
   logging_settings: extractLoggingSettings(keyData.metadata),
   metadata: formatMetadataForDisplay(stripTagsFromMetadata(keyData.metadata)),
   duration: (keyData as { duration?: string }).duration ?? "",
@@ -163,6 +165,7 @@ export const keyEditFormSchema = z.object({
   organization_id: z.custom<string | null | undefined>().optional(),
   team_id: z.custom<string | null | undefined>().optional(),
   project_id: z.string().nullable().optional(),
+  channel_group_id: z.string().nullable().optional(),
   logging_settings: z.custom<unknown[] | undefined>().optional(),
   metadata: z.custom<string | undefined>().optional(),
   duration: z.custom<string | null | undefined>().optional(),
@@ -213,6 +216,7 @@ export const toSubmittedValues = (
   skills: values.skills,
   organization_id: values.organization_id,
   team_id: values.team_id,
+  ...(values.channel_group_id !== undefined && { channel_group_id: values.channel_group_id }),
   logging_settings: values.logging_settings,
   metadata: values.metadata,
   ...(typeof values.duration === "string" && values.duration.trim() === "" ? {} : { duration: values.duration }),

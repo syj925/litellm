@@ -27,6 +27,7 @@ import { estimateTooltips, withNormalizedEstimates } from "./estimatedOutputToke
 import {
   currentValuePlaceholder,
   keyTypeFromRoutes,
+  keyModelOptions,
   modelSentinelOptions,
   parseAllowedRoutes,
 } from "./keyEditFieldNormalizers";
@@ -48,6 +49,7 @@ import {
   clearMcpGrants,
   writeMcpToolPermissions,
 } from "./keyEditFormValues";
+import { KeyChannelGroupField, useKeyChannelGroup } from "./KeyChannelGroupField";
 import { BudgetFallbacksEditor } from "../key_team_helpers/BudgetFallbacksEditor";
 import { END_USER_BUDGET_HINT, EndUserBudgetSelect } from "../key_team_helpers/EndUserBudgetSelect";
 import {
@@ -151,9 +153,9 @@ function KeyEditSession({
   const canDetachProject = canDetachKeyProject(team, organizations, userID, userRole);
 
   const selectedOrganizationId = form.watch("organization_id") ?? null;
-  const allowedRoutesValue = form.watch("allowed_routes");
   const selectedModels = (form.watch("models") as string[] | undefined) ?? [];
-  const allowedRoutes = parseAllowedRoutes(allowedRoutesValue);
+  const channelGroup = useKeyChannelGroup(form.watch("channel_group_id"));
+  const allowedRoutes = parseAllowedRoutes(form.watch("allowed_routes"));
   const isModelsDisabled = allowedRoutes.includes("management_routes") || allowedRoutes.includes("info_routes");
   const mcpSelection = form.watch("mcp_servers_and_groups") as McpServersAndGroups | undefined;
   const mcpScope = { teamId: form.watch("team_id") ?? null, userId: keyData.user_id };
@@ -344,14 +346,11 @@ function KeyEditSession({
     form.setValue("disabled_callbacks", internalValues, { shouldDirty: true });
   };
 
-  const modelOptions = [
-    ...modelSentinelOptions(keyData.team_id, team != null),
-    ...availableModels.map((model) => ({
-      value: model,
-      label: model,
-      disabled: hasAllModelsSentinel(selectedModels),
-    })),
-  ];
+  const modelOptions = keyModelOptions(
+    modelSentinelOptions(keyData.team_id, team != null),
+    channelGroup.offeredModels(availableModels),
+    hasAllModelsSentinel(selectedModels),
+  );
 
   const visibleTeams =
     canChangeOrganization && selectedOrganizationId
@@ -383,6 +382,8 @@ function KeyEditSession({
           <FormField control={form.control} name="key_alias" label="Key Alias">
             {(field) => <Input {...field} value={(field.value as string | undefined) ?? ""} />}
           </FormField>
+
+          <KeyChannelGroupField form={form} groups={channelGroup.groups} userRole={userRole} />
 
           <FormField
             control={form.control}

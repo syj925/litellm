@@ -37,6 +37,12 @@ export const modelSentinelOptions = (
   return teamLoaded ? [{ value: "all-team-models", label: "All Team Models" }] : [];
 };
 
+export const keyModelOptions = (
+  sentinels: readonly { value: string; label: string }[],
+  models: readonly string[],
+  allModelsSelected: boolean,
+) => [...sentinels, ...models.map((model) => ({ value: model, label: model, disabled: allModelsSelected }))];
+
 export type MovedMetadataTags = {
   metadata: string;
   tags: string[];
