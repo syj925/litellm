@@ -135,6 +135,7 @@ export const getUsersTableColumns = ({
 }: UsersTableColumnsDeps): ColumnDef<UserInfo>[] => {
   const roleColumnTitle = canManageUsers ? "Global Proxy Role" : "Role";
   const spendColumnTitle = customerView ? "Spend" : "Spend (USD)";
+  const keyCountColumnTitle = customerView ? "API Keys" : "Virtual Keys";
   const allColumns: ColumnDef<UserInfo>[] = [
     {
       id: "user_id",
@@ -265,8 +266,8 @@ export const getUsersTableColumns = ({
     {
       id: "key_count",
       accessorKey: "key_count",
-      meta: { title: "Virtual Keys", skeleton: "badge" },
-      header: ({ column }) => <DataTableSortHeader column={column} title="Virtual Keys" />,
+      meta: { title: keyCountColumnTitle, skeleton: "badge" },
+      header: ({ column }) => <DataTableSortHeader column={column} title={keyCountColumnTitle} />,
       sortDescFirst: true,
       size: 120,
       enableSorting: true,

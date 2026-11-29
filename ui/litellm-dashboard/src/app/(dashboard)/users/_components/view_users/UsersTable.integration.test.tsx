@@ -143,6 +143,8 @@ describe("UsersTable", () => {
     expect(headers).not.toContain("User ID");
     expect(headers).not.toContain("User Alias");
     expect(headers).not.toContain("Budget (USD)");
+    expect(headers).toContain("API Keys");
+    expect(headers).not.toContain("Virtual Keys");
     expect(screen.queryByText("user-1")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /ada@example.com/ }));
