@@ -1,5 +1,6 @@
 import type { DailyData, SpendMetrics } from "@/components/UsagePage/types";
 import { stackedUsageColor } from "@/components/shared/charts";
+import { getSpendString } from "@/utils/dataUtils";
 import { EMPTY_DAILY_ACTIVITY_METADATA, type DailyActivityMetadata } from "@/components/UsagePage/dailyActivityApi";
 import type { GatewayActivity } from "../gatewayActivity";
 import { subscriptionCoveredProviders } from "../SubscriptionCost/types";
@@ -232,7 +233,9 @@ export const dailyTotals = (results: readonly DailyData[]): SeriesDay[] =>
   }));
 
 export const formatUsd = (value: number, digits = 2): string =>
-  `$${value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  value > 0
+    ? getSpendString(value, digits)
+    : `$${value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
 export const formatCompactUsd = (value: number): string => {
   if (value === 0) return "$0";

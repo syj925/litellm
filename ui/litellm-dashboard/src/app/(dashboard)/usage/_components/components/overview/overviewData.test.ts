@@ -4,6 +4,7 @@ import {
   bucketSeries,
   bucketTotals,
   colorForModel,
+  formatUsd,
   labelForDate,
   modelColorMap,
   OTHER_COLOR,
@@ -42,6 +43,20 @@ const day = (date: string, total: number, models: Record<string, number>): Daily
       entities: {},
     },
   }) as unknown as DailyData;
+
+describe("formatUsd", () => {
+  it.each([
+    [0.004, 2, "< $0.01"],
+    [0.00004, 4, "< $0.0001"],
+    [0.006, 2, "$0.01"],
+    [0.00012, 4, "$0.0001"],
+    [1234.5, 2, "$1,234.50"],
+    [0, 2, "$0.00"],
+    [0, 4, "$0.0000"],
+  ])("formats %s at %s digits as %s", (value, digits, expected) => {
+    expect(formatUsd(value, digits)).toBe(expected);
+  });
+});
 
 describe("seriesBy", () => {
   it("keeps a model named date, label or Other from overwriting the day's own fields or the remainder", () => {
