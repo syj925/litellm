@@ -342,6 +342,7 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
       possibleUIRoles={possibleUIRoles}
       teams={teams}
       canManageUsers={isProxyAdmin}
+      customerView={!isAdminRole(userRole ?? "")}
       customerRoleOf={customerRoleOf}
       canViewUserUsage={all_admin_roles.includes(userRole ?? "")}
       sorting={sorting}

@@ -34,6 +34,7 @@ interface UsersTableProps {
   possibleUIRoles: Record<string, Record<string, string>> | null;
   teams: UsersTableTeamOption[] | null;
   canManageUsers: boolean;
+  customerView: boolean;
   customerRoleOf: (user: UserInfo) => string;
   canViewUserUsage: boolean;
   sorting: SortingState;
@@ -78,6 +79,7 @@ export function UsersTable({
   possibleUIRoles,
   teams,
   canManageUsers,
+  customerView,
   customerRoleOf,
   canViewUserUsage,
   sorting,
@@ -102,6 +104,7 @@ export function UsersTable({
       possibleUIRoles,
       includeSelection: selectionEnabled,
       canManageUsers,
+      customerView,
       customerRoleOf,
       canViewUserUsage,
       onUserClick,
@@ -113,6 +116,7 @@ export function UsersTable({
     possibleUIRoles,
     selectionEnabled,
     canManageUsers,
+    customerView,
     customerRoleOf,
     canViewUserUsage,
     onUserClick,

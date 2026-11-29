@@ -37,6 +37,8 @@ interface HarnessOverrides {
   isLoading?: boolean;
   selectionEnabled?: boolean;
   canViewUserUsage?: boolean;
+  canManageUsers?: boolean;
+  customerView?: boolean;
   onUserClick?: (userId: string, openInEditMode?: boolean) => void;
   onDeleteUser?: (user: UserInfo) => void;
   onResetPassword?: (userId: string) => void;
@@ -53,6 +55,8 @@ function Harness({
   isLoading = false,
   selectionEnabled = false,
   canViewUserUsage = true,
+  canManageUsers = true,
+  customerView = false,
   onUserClick = vi.fn(),
   onDeleteUser = vi.fn(),
   onResetPassword = vi.fn(),
@@ -76,7 +80,8 @@ function Harness({
         isLoading={isLoading}
         possibleUIRoles={possibleUIRoles}
         teams={[]}
-        canManageUsers
+        canManageUsers={canManageUsers}
+        customerView={customerView}
         customerRoleOf={() => "Member"}
         canViewUserUsage={canViewUserUsage}
         sorting={sorting}
@@ -126,6 +131,22 @@ describe("UsersTable", () => {
     ].forEach((header) => {
       expect(headerRow).toHaveTextContent(header);
     });
+  });
+
+  it("leads a customer's member list with email, role and status, without ids, alias or budget", async () => {
+    const user = userEvent.setup();
+    const onUserClick = vi.fn();
+    render(<Harness canManageUsers={false} customerView onUserClick={onUserClick} />);
+
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent?.trim());
+    expect(headers.slice(0, 4)).toEqual(["Email", "Role", "Status", "Spend"]);
+    expect(headers).not.toContain("User ID");
+    expect(headers).not.toContain("User Alias");
+    expect(headers).not.toContain("Budget (USD)");
+    expect(screen.queryByText("user-1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /ada@example.com/ }));
+    expect(onUserClick).toHaveBeenCalledWith("user-1", false);
   });
 
   it("renders spend with two decimal places", () => {

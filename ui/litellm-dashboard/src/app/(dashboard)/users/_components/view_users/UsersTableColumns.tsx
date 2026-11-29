@@ -102,6 +102,7 @@ export interface UsersTableColumnsDeps {
   possibleUIRoles: Record<string, Record<string, string>> | null;
   includeSelection: boolean;
   canManageUsers: boolean;
+  customerView: boolean;
   customerRoleOf: (user: UserInfo) => string;
   canViewUserUsage: boolean;
   onUserClick: (userId: string, openInEditMode?: boolean) => void;
@@ -109,10 +110,23 @@ export interface UsersTableColumnsDeps {
   onResetPassword: (userId: string) => void;
 }
 
+const CUSTOMER_COLUMN_ORDER: readonly string[] = [
+  "user_email",
+  "user_role",
+  "status",
+  "spend",
+  "sso_user_id",
+  "key_count",
+  "created_at",
+  "updated_at",
+  "actions",
+];
+
 export const getUsersTableColumns = ({
   possibleUIRoles,
   includeSelection,
   canManageUsers,
+  customerView,
   customerRoleOf,
   canViewUserUsage,
   onUserClick,
@@ -120,7 +134,8 @@ export const getUsersTableColumns = ({
   onResetPassword,
 }: UsersTableColumnsDeps): ColumnDef<UserInfo>[] => {
   const roleColumnTitle = canManageUsers ? "Global Proxy Role" : "Role";
-  const baseColumns: ColumnDef<UserInfo>[] = [
+  const spendColumnTitle = customerView ? "Spend" : "Spend (USD)";
+  const allColumns: ColumnDef<UserInfo>[] = [
     {
       id: "user_id",
       accessorKey: "user_id",
@@ -143,11 +158,17 @@ export const getUsersTableColumns = ({
       header: ({ column }) => <DataTableSortHeader column={column} title="Email" variant="header-cycle" />,
       size: 220,
       enableSorting: true,
-      cell: ({ row }) => (
-        <span className="block max-w-60 truncate text-sm" title={row.original.user_email ?? undefined}>
-          {row.original.user_email || "-"}
-        </span>
-      ),
+      cell: ({ row }) =>
+        customerView ? (
+          <IdentityCell
+            title={row.original.user_email || row.original.user_alias || "-"}
+            onClick={() => onUserClick(row.original.user_id, false)}
+          />
+        ) : (
+          <span className="block max-w-60 truncate text-sm" title={row.original.user_email ?? undefined}>
+            {row.original.user_email || "-"}
+          </span>
+        ),
     },
     {
       id: "status",
@@ -203,8 +224,8 @@ export const getUsersTableColumns = ({
     {
       id: "spend",
       accessorKey: "spend",
-      meta: { title: "Spend (USD)", numeric: true },
-      header: ({ column }) => <DataTableSortHeader column={column} title="Spend (USD)" variant="header-cycle" />,
+      meta: { title: spendColumnTitle, numeric: true },
+      header: ({ column }) => <DataTableSortHeader column={column} title={spendColumnTitle} variant="header-cycle" />,
       size: 130,
       enableSorting: true,
       cell: ({ row }) => <MoneyCell value={row.original.spend} decimals={2} />,
@@ -311,6 +332,10 @@ export const getUsersTableColumns = ({
       ),
     },
   ];
+
+  const baseColumns = customerView
+    ? CUSTOMER_COLUMN_ORDER.flatMap((id) => allColumns.filter((column) => column.id === id))
+    : allColumns;
 
   if (!includeSelection) {
     return baseColumns;
