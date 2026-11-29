@@ -4,11 +4,13 @@ from typing import Final
 
 from fastapi import APIRouter, Request
 
+from litellm.proxy.auth.password_policy import get_password_policy
 from litellm.proxy.common_utils.claude_code_marketplace_auth import marketplace_auth_required
 from litellm.proxy.common_utils.html_forms.default_credentials_hint import should_hide_default_credentials_hint
 from litellm.proxy.mcp_server.stdio_gate import is_mcp_stdio_enabled
 from litellm.types.proxy.discovery_endpoints.ui_discovery_endpoints import (
     UiDiscoveryEndpoints,
+    UiPasswordPolicy,
 )
 
 router: Final = APIRouter()
@@ -67,4 +69,5 @@ async def get_ui_config(request: Request) -> UiDiscoveryEndpoints:
             ),
             SignupOpen,
         ),
+        password_policy=UiPasswordPolicy.model_validate(get_password_policy(general_settings), from_attributes=True),
     )

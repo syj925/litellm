@@ -12,11 +12,7 @@ const fetchSpy = vi.hoisted(() => {
   return spy;
 });
 
-const mockReplace = vi.fn();
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mockReplace }),
-}));
+const mockLocationReplace = vi.fn();
 
 vi.mock("@/app/(dashboard)/hooks/uiConfig/useUIConfig", () => ({
   useUIConfig: vi.fn(),
@@ -33,6 +29,8 @@ vi.mock("@/utils/jwtUtils", () => ({
 }));
 
 import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
+import type { UiPasswordPolicy } from "@/components/networking";
+import { setServerRootPath } from "@/lib/serverRootPath";
 import { clearTokenCookies, getCookieFromDocument, storeLoginToken } from "@/utils/cookieUtils";
 import { isJwtExpired } from "@/utils/jwtUtils";
 
@@ -45,7 +43,10 @@ const jsonResponse = (body: unknown, status: number, headers: Record<string, str
 const proxyError = (message: string, status: number, headers: Record<string, string> = {}) =>
   jsonResponse({ error: { message, type: "auth_error", param: null, code: String(status) } }, status, headers);
 
-const withSignupFlag = (selfSignupEnabled: boolean) =>
+const withSignupFlag = (
+  selfSignupEnabled: boolean,
+  { passwordPolicy = null, isLoading = false }: { passwordPolicy?: UiPasswordPolicy | null; isLoading?: boolean } = {},
+) =>
   vi.mocked(useUIConfig).mockReturnValue({
     data: {
       server_root_path: "/",
@@ -54,8 +55,9 @@ const withSignupFlag = (selfSignupEnabled: boolean) =>
       admin_ui_disabled: false,
       sso_configured: false,
       self_signup_enabled: selfSignupEnabled,
+      password_policy: passwordPolicy,
     },
-    isLoading: false,
+    isLoading,
   } as ReturnType<typeof useUIConfig>);
 
 const renderPage = () =>
@@ -80,15 +82,23 @@ describe("SignupPage", () => {
     fetchSpy.mockReset();
     registerBaseUrlGetter(() => "");
     registerAuthTokenGetter(() => null);
+    vi.mocked(getCookieFromDocument).mockReturnValue(null);
+    vi.mocked(isJwtExpired).mockReturnValue(true);
     withSignupFlag(true);
     Object.defineProperty(window, "location", {
-      value: { ...originalLocation, href: "http://localhost:3000/ui/signup/", pathname: "/ui/signup/" },
+      value: {
+        ...originalLocation,
+        href: "http://localhost:3000/ui/signup/",
+        pathname: "/ui/signup/",
+        replace: mockLocationReplace,
+      },
       writable: true,
     });
   });
 
   afterEach(() => {
     Object.defineProperty(window, "location", { value: originalLocation, writable: true });
+    setServerRootPath("/");
   });
 
   it("shows that sign-up is unavailable and no form when the flag is off", () => {
@@ -169,7 +179,63 @@ describe("SignupPage", () => {
     vi.mocked(isJwtExpired).mockReturnValue(false);
     renderPage();
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/ui"));
+    await waitFor(() => expect(mockLocationReplace).toHaveBeenCalledWith("/ui/"));
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  });
+
+  it("keeps the server root path when sending a signed-in visitor to the dashboard", async () => {
+    vi.mocked(getCookieFromDocument).mockReturnValue("live-session");
+    vi.mocked(isJwtExpired).mockReturnValue(false);
+    setServerRootPath("/litellm");
+    renderPage();
+
+    await waitFor(() => expect(mockLocationReplace).toHaveBeenCalledWith("/litellm/ui/"));
+  });
+
+  it("waits for the UI config before redirecting a signed-in visitor", () => {
+    vi.mocked(getCookieFromDocument).mockReturnValue("live-session");
+    vi.mocked(isJwtExpired).mockReturnValue(false);
+    withSignupFlag(true, { isLoading: true });
+    renderPage();
+
+    expect(mockLocationReplace).not.toHaveBeenCalled();
+  });
+
+  it("describes the password policy the server enforces", () => {
+    withSignupFlag(true, {
+      passwordPolicy: {
+        min_length: 16,
+        require_uppercase: false,
+        require_lowercase: true,
+        require_numbers: true,
+        require_special_characters: false,
+      },
+    });
+    renderPage();
+
+    expect(screen.getByText("At least 16 characters, with a lowercase letter and a number")).toBeInTheDocument();
+  });
+
+  it("describes every required character class when the policy asks for all of them", () => {
+    withSignupFlag(true, {
+      passwordPolicy: {
+        min_length: 12,
+        require_uppercase: true,
+        require_lowercase: true,
+        require_numbers: true,
+        require_special_characters: true,
+      },
+    });
+    renderPage();
+
+    expect(
+      screen.getByText("At least 12 characters, with upper and lower case letters, a number and a symbol"),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to a generic password hint when the server sends no policy", () => {
+    renderPage();
+
+    expect(screen.getByText("Must meet the password policy set by your administrator")).toBeInTheDocument();
   });
 });

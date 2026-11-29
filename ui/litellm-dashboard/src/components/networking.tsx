@@ -419,6 +419,14 @@ export interface WorkerInfo {
   url: string;
 }
 
+export interface UiPasswordPolicy {
+  min_length: number;
+  require_uppercase: boolean;
+  require_lowercase: boolean;
+  require_numbers: boolean;
+  require_special_characters: boolean;
+}
+
 export interface LiteLLMWellKnownUiConfig {
   server_root_path: string;
   proxy_base_url: string | null;
@@ -428,6 +436,7 @@ export interface LiteLLMWellKnownUiConfig {
   sso_configured: boolean;
   hide_default_credentials_hint?: boolean;
   self_signup_enabled?: boolean;
+  password_policy?: UiPasswordPolicy | null;
   is_control_plane?: boolean;
   workers?: WorkerInfo[];
   mcp_stdio_enabled?: boolean;

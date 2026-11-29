@@ -32,7 +32,10 @@ _CountAndTtl: TypeAlias = tuple[int, int]
 _LUA_RESULT: Final = TypeAdapter[_CountAndTtl](_CountAndTtl)
 _LOCAL_EXPIRY: Final = TypeAdapter[float | None](float | None)
 
-_LOCAL_COUNTS: Final = InMemoryCache(
+_LOCAL_SOURCE_COUNTS: Final = InMemoryCache(
+    max_size_in_memory=SIGNUP_THROTTLE_MAX_TRACKED_COUNTERS, default_ttl=SIGNUP_THROTTLE_WINDOW_SECONDS
+)
+_LOCAL_ACCOUNT_COUNTS: Final = InMemoryCache(
     max_size_in_memory=SIGNUP_THROTTLE_MAX_TRACKED_COUNTERS, default_ttl=SIGNUP_THROTTLE_WINDOW_SECONDS
 )
 
@@ -88,8 +91,21 @@ class FixedWindowCounter:
         return Refused(retry_after=max(remaining, 1))
 
 
-def signup_counter(redis_cache: RedisCache | None) -> FixedWindowCounter:
-    return FixedWindowCounter(redis_cache=redis_cache, local=_LOCAL_COUNTS)
+@dataclass(frozen=True, slots=True)
+class SignupCounters:
+    sources: FixedWindowCounter
+    accounts: FixedWindowCounter
+
+
+def account_counter(redis_cache: RedisCache | None) -> FixedWindowCounter:
+    return FixedWindowCounter(redis_cache=redis_cache, local=_LOCAL_ACCOUNT_COUNTS)
+
+
+def signup_counters(redis_cache: RedisCache | None) -> SignupCounters:
+    return SignupCounters(
+        sources=FixedWindowCounter(redis_cache=redis_cache, local=_LOCAL_SOURCE_COUNTS),
+        accounts=account_counter(redis_cache),
+    )
 
 
 def source_key(group: str) -> str:
@@ -118,7 +134,7 @@ def signup_source(request: Request, general_settings: Mapping[str, object]) -> s
 
 @dataclass(frozen=True, slots=True)
 class SignupThrottle:
-    counter: FixedWindowCounter
+    counters: SignupCounters
     source: str
     settings: SelfSignupOn
 
@@ -127,15 +143,17 @@ class SignupThrottle:
         cls,
         request: Request,
         general_settings: Mapping[str, object],
-        counter: FixedWindowCounter,
+        counters: SignupCounters,
         settings: SelfSignupOn,
     ) -> SignupThrottle:
-        return cls(counter=counter, source=signup_source(request, general_settings), settings=settings)
+        return cls(counters=counters, source=signup_source(request, general_settings), settings=settings)
 
     async def admit_source(self) -> Admitted | Refused:
-        return await self.counter.hit(
+        return await self.counters.sources.hit(
             source_key(self.source), self.settings.max_attempts_per_source_per_hour, SIGNUP_THROTTLE_WINDOW_SECONDS
         )
 
     async def admit_global(self) -> Admitted | Refused:
-        return await self.counter.hit(global_key(), self.settings.max_signups_per_hour, SIGNUP_THROTTLE_WINDOW_SECONDS)
+        return await self.counters.accounts.hit(
+            global_key(), self.settings.max_signups_per_hour, SIGNUP_THROTTLE_WINDOW_SECONDS
+        )

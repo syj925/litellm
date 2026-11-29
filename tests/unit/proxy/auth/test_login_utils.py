@@ -2246,7 +2246,11 @@ class TestPasswordResetRequiredSessionMinting:
 
 class TestSessionOrganizationBinding:
     async def _login(
-        self, row: MagicMock, *organization_ids: str, throttle: "LoginThrottle | None" = None
+        self,
+        row: MagicMock,
+        *organization_ids: str,
+        throttle: "LoginThrottle | None" = None,
+        password: str = "Str0ng!Passw0rd",
     ) -> tuple[LoginResult, AsyncMock]:
         with patch.dict(os.environ, _DB_LOGIN_ENV):
             with patch(  # test-quality-ok: the minted key's organization is only observable in its kwargs
@@ -2256,7 +2260,7 @@ class TestSessionOrganizationBinding:
             ) as mock_generate_key:
                 result = await authenticate_user(
                     username="reset@example.com",
-                    password="Str0ng!Passw0rd",
+                    password=password,
                     master_key=MASTER_KEY,
                     prisma_client=_prisma_with_user(row, *organization_ids),
                     throttle=throttle if throttle is not None else _unlimited_throttle(),
@@ -2310,6 +2314,21 @@ class TestSessionOrganizationBinding:
         assert [(r.code, r.message) for r in rejections] == [
             ("403", "Your account is not part of an organization. Ask an organization admin to invite you.")
         ] * 3
+
+    @pytest.mark.asyncio
+    async def test_a_correct_password_for_a_public_account_without_memberships_clears_earlier_failures(self):
+        row = _db_user_row(password="Str0ng!Passw0rd")
+        row.metadata = {"account_origin": "self_signup"}
+        throttle = _throttle(user_limit=1)
+
+        async def _refused_code(password: str) -> str:
+            with pytest.raises(ProxyException) as exc:
+                await self._login(row, throttle=throttle, password=password)
+            return str(exc.value.code)
+
+        codes: Final = [await _refused_code(password) for password in ("Wr0ng!Passw0rd", "Str0ng!Passw0rd") * 2]
+
+        assert codes == ["401", "403", "401", "403"]
 
     @pytest.mark.asyncio
     async def test_a_public_account_without_memberships_gets_no_session_key(self):

@@ -949,7 +949,7 @@ class BaseEmailLogger(CustomLogger):
             )
             return await create_invitation_for_user(
                 data=InvitationNew(user_id=user_id),
-                user_api_key_dict=UserAPIKeyAuth(user_id=user_id),
+                user_api_key_dict=UserAPIKeyAuth(),
             )
 
         except Exception as e:

@@ -6,6 +6,7 @@ and for pointing an organization at a tier.
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Generic, Protocol, TypeAlias, TypeVar
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from litellm.models.organization import LiteLLM_OrganizationTable
 from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable, TierModelLimit
 from litellm.repositories.base_repository import BaseRepository, is_unique_violation
+from litellm.repositories.chunked_in import IN_LIST_CHUNK_SIZE
 from litellm.repositories.organization_repository import OrganizationRepository
 from litellm.repositories.prisma_protocols import TableActions
 from litellm.repositories.table_repositories import PrismaTableRepository
@@ -235,13 +237,19 @@ class RateLimitTierRepository(BaseRepository[LiteLLM_RateLimitTierTable]):
         return updated is not None
 
     async def lifetime_spend(self, organization_ids: Sequence[str]) -> Mapping[str, float]:
-        if not organization_ids:
-            return MappingProxyType({})
+        unique: Final = tuple(dict.fromkeys(organization_ids))
+        starts: Final = range(0, len(unique), IN_LIST_CHUNK_SIZE)
+        chunks: Final = [await self._spend_of(unique[start : start + IN_LIST_CHUNK_SIZE]) for start in starts]
+        return MappingProxyType({row.organization_id: row.sum.spend or 0.0 for row in chain.from_iterable(chunks)})
+
+    async def _spend_of(self, organization_ids: tuple[str, ...]) -> tuple[_OrganizationSpendRow, ...]:
         rows: Final = await self._daily_spend.table.group_by(
-            ["organization_id"], where={"organization_id": {"in": list(organization_ids)}}, sum={"spend": True}
+            ["organization_id"],
+            # bounded-ok: lifetime_spend hands this at most IN_LIST_CHUNK_SIZE ids per statement
+            where={"organization_id": {"in": list(organization_ids)}},
+            sum={"spend": True},
         )
-        totals: Final = _SPEND_ROWS.validate_python(rows)
-        return MappingProxyType({row.organization_id: row.sum.spend or 0.0 for row in totals})
+        return _SPEND_ROWS.validate_python(rows)
 
     async def organization_ids_on_tier(self, tier_id: str) -> tuple[str, ...]:
         organizations: Final = await self._organizations.find_many(where={"tier_id": tier_id})

@@ -384,41 +384,31 @@ def test_construct_invitation_link(base_email_logger):
 
 @pytest.mark.asyncio
 async def test_get_invitation_link_creates_new_when_none_exist(base_email_logger):
-    """Test that _get_invitation_link creates a new invitation when none exist"""
-    # Mock prisma client with no existing invitation rows
-    mock_prisma = mock.MagicMock()
+    """A new invite link is issued by the proxy admin, so claiming it is not judged as the invitee inviting itself"""
+    created_rows = []
 
-    # Mock find_many to return empty list (no existing invitations)
-    async def mock_find_many_empty(*args, **kwargs):
+    async def find_many(*args, **kwargs):
         return []
 
-    mock_prisma.db.litellm_invitationlink.find_many = mock_find_many_empty
+    async def create(data):
+        row = mock.MagicMock(id="new-invitation-id", **data)
+        created_rows.append(data)
+        return row
 
-    # Mock the create_invitation_for_user function
-    mock_created_invitation = mock.MagicMock()
-    mock_created_invitation.id = "new-invitation-id"
+    mock_prisma = mock.MagicMock()
+    mock_prisma.db.litellm_invitationlink.find_many = find_many
+    mock_prisma.db.litellm_invitationlink.create = create
 
-    with mock.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma):
-        with mock.patch(
-            "litellm.proxy.management_helpers.user_invitation.create_invitation_for_user",
-            return_value=mock_created_invitation,
-        ) as mock_create_invitation:
-            # Execute
-            result = await base_email_logger._get_invitation_link(
-                user_id="test-user", base_url="http://test.com"
-            )
+    with (
+        mock.patch("litellm.proxy.proxy_server.prisma_client", mock_prisma),
+        mock.patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "proxy-admin"),
+    ):
+        result = await base_email_logger._get_invitation_link(user_id="test-user", base_url="http://test.com")
 
-            # Verify that create_invitation_for_user was called
-            mock_create_invitation.assert_called_once()
-            call_args = mock_create_invitation.call_args[1]
-            assert call_args["data"].user_id == "test-user"
-            assert call_args["user_api_key_dict"].user_id == "test-user"
-
-            # Verify the returned link uses the new invitation ID
-            assert (
-                result
-                == "http://test.com/ui/onboarding?invitation_id=new-invitation-id"
-            )
+    assert [(row["user_id"], row["created_by"], row["updated_by"]) for row in created_rows] == [
+        ("test-user", "proxy-admin", "proxy-admin")
+    ]
+    assert result == "http://test.com/ui/onboarding?invitation_id=new-invitation-id"
 
 
 @pytest.mark.asyncio
@@ -485,7 +475,7 @@ async def test_get_invitation_link_creates_new_when_list_is_none(base_email_logg
             mock_create_invitation.assert_called_once()
             call_args = mock_create_invitation.call_args[1]
             assert call_args["data"].user_id == "test-user"
-            assert call_args["user_api_key_dict"].user_id == "test-user"
+            assert call_args["user_api_key_dict"].user_id is None
 
             # Verify the returned link uses the new invitation ID
             assert (

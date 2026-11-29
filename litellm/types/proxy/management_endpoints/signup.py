@@ -1,9 +1,19 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from types import MappingProxyType
 from typing import Annotated, Final, Literal, TypeAlias
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, TypeAdapter, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 
 from litellm._logging import verbose_proxy_logger
 from litellm.litellm_core_utils.duration_parser import duration_in_seconds
@@ -18,7 +28,7 @@ def _parseable_duration(duration: str) -> str:
 
 
 class SelfSignupOff(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     enabled: Literal[False] = False
 
@@ -38,7 +48,27 @@ class SelfSignupOn(BaseModel):
     allow_insecure_http: bool = False
 
 
-SelfSignupSettings: TypeAlias = Annotated[SelfSignupOff | SelfSignupOn, Field(discriminator="enabled")]
+_BOOLEAN_STRINGS: Final = MappingProxyType({"true": True, "false": False})
+
+
+_RAW_SETTINGS: Final = TypeAdapter[Mapping[str, object]](Mapping[str, object])
+
+
+def _enabled_as_bool(raw: object) -> object:
+    try:
+        settings: Final = _RAW_SETTINGS.validate_python(raw)
+    except ValidationError:
+        return raw
+    enabled: Final = settings.get("enabled")
+    flag: Final = _BOOLEAN_STRINGS.get(enabled.strip().lower()) if isinstance(enabled, str) else None
+    if flag is None:
+        return raw
+    return {**settings, "enabled": flag}
+
+
+SelfSignupSettings: TypeAlias = Annotated[
+    Annotated[SelfSignupOff | SelfSignupOn, Field(discriminator="enabled")], BeforeValidator(_enabled_as_bool)
+]
 SELF_SIGNUP_SETTINGS: Final = TypeAdapter[SelfSignupOff | SelfSignupOn](SelfSignupSettings)
 
 

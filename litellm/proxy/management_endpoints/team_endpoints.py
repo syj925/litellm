@@ -1874,6 +1874,14 @@ async def new_team(
                     user_api_key_cache=user_api_key_cache,
                 )
 
+        if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+            await _validate_member_additions(
+                user_api_key_dict=user_api_key_dict,
+                organization_id=data.organization_id,
+                members=data.members_with_roles,
+                prisma_client=prisma_client,
+            )
+
         if _should_auto_add_team_creator(user_api_key_dict, general_settings):
             creating_user_in_list: Final = any(
                 member.user_id == user_api_key_dict.user_id for member in data.members_with_roles
@@ -2675,7 +2683,14 @@ async def update_team(
                 user_api_key_dict=user_api_key_dict,
             )
         elif data.organization_id is not None and len(data.organization_id) == 0:
-            # unsetting the organization_id
+            if (
+                existing_team_row.organization_id is not None
+                and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN.value
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail={"error": "Only a proxy admin can remove a team from its organization"},
+                )
             data.organization_id = None
 
         # check org team limits - if updating team that belongs to an org
@@ -3206,11 +3221,10 @@ def _belongs_to(user: "prisma_models.LiteLLM_UserTable", organization_id: str) -
 
 async def _validate_members_in_team_organization(
     user_api_key_dict: UserAPIKeyAuth,
-    complete_team_data: LiteLLM_TeamTable,
+    organization_id: str | None,
     members: Sequence[Member],
     prisma_client: PrismaClient,
 ) -> None:
-    organization_id: Final = complete_team_data.organization_id
     if user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN or organization_id is None:
         return
     identified: Final = tuple(member for member in members if member.user_id is not None or member.user_email)
@@ -3233,6 +3247,27 @@ async def _validate_members_in_team_organization(
         status_code=403,
         detail={"error": "You can only add members of this team's organization"},
     )
+
+
+async def _validate_member_additions(
+    user_api_key_dict: UserAPIKeyAuth,
+    organization_id: str | None,
+    members: Sequence[Member],
+    prisma_client: PrismaClient,
+) -> frozenset[str]:
+    await _validate_members_in_team_organization(
+        user_api_key_dict=user_api_key_dict,
+        organization_id=organization_id,
+        members=members,
+        prisma_client=prisma_client,
+    )
+    existing_user_ids: Final = await _resolve_existing_member_user_ids(members=members, prisma_client=prisma_client)
+    _validate_member_user_id_provisioning(
+        members=members,
+        existing_user_ids=existing_user_ids,
+        user_api_key_dict=user_api_key_dict,
+    )
+    return existing_user_ids
 
 
 async def _process_team_members(
@@ -3818,21 +3853,12 @@ async def team_member_add(
     )
 
     requested_members: Final = tuple(data.member) if isinstance(data.member, list) else (data.member,)
-    await _validate_members_in_team_organization(
-        user_api_key_dict=user_api_key_dict,
-        complete_team_data=complete_team_data,
-        members=requested_members,
-        prisma_client=prisma_client,
-    )
     caller_supplied_user_ids = frozenset(member.user_id for member in requested_members if member.user_id is not None)
-    existing_user_ids: Final = await _resolve_existing_member_user_ids(
+    existing_user_ids: Final = await _validate_member_additions(
+        user_api_key_dict=user_api_key_dict,
+        organization_id=complete_team_data.organization_id,
         members=requested_members,
         prisma_client=prisma_client,
-    )
-    _validate_member_user_id_provisioning(
-        members=requested_members,
-        existing_user_ids=existing_user_ids,
-        user_api_key_dict=user_api_key_dict,
     )
     members_before_add: Final = tuple(complete_team_data.members_with_roles)
 

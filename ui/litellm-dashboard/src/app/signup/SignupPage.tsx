@@ -3,7 +3,7 @@
 import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
 import { AuthCard } from "@/app/login/AuthCard";
 import LoadingScreen from "@/components/common_components/LoadingScreen";
-import { getUiPageUrl } from "@/components/networking";
+import { getUiPageUrl, type UiPasswordPolicy } from "@/components/networking";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { FormField } from "@/components/shared/form/FormField";
 import { PasswordInput } from "@/components/shared/PasswordInput";
@@ -19,7 +19,6 @@ import { isJwtExpired } from "@/utils/jwtUtils";
 import { uiHref } from "@/utils/uiHref";
 import { useMutation } from "@tanstack/react-query";
 import { CircleAlert, Info } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { z } from "zod";
 
@@ -46,6 +45,27 @@ const signUp = async ({ email, password }: SignupFormValues): Promise<SignupResp
 };
 
 const signInHref = () => uiHref("login/");
+
+const listInProse = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+const letterCaseRequirement = ({ require_uppercase, require_lowercase }: UiPasswordPolicy) => {
+  if (require_uppercase && require_lowercase) return ["upper and lower case letters"];
+  if (require_uppercase) return ["an uppercase letter"];
+  if (require_lowercase) return ["a lowercase letter"];
+  return [];
+};
+
+const describePasswordPolicy = (policy: UiPasswordPolicy | null | undefined) => {
+  if (!policy) return "Must meet the password policy set by your administrator";
+  const requirements = [
+    ...letterCaseRequirement(policy),
+    ...(policy.require_numbers ? ["a number"] : []),
+    ...(policy.require_special_characters ? ["a symbol"] : []),
+  ];
+  const length = `At least ${policy.min_length} characters`;
+  return requirements.length === 0 ? length : `${length}, with ${listInProse(requirements)}`;
+};
 
 function SignInLink() {
   return (
@@ -85,7 +105,7 @@ function SignupError({ error }: { error: Error }) {
   );
 }
 
-function SignupForm() {
+function SignupForm({ passwordPolicy }: { passwordPolicy: UiPasswordPolicy | null | undefined }) {
   const form = useZodForm(signupSchema, { defaultValues: { email: "", password: "", confirmPassword: "" } });
   const signup = useMutation({
     mutationFn: signUp,
@@ -125,7 +145,7 @@ function SignupForm() {
             control={form.control}
             name="password"
             label="Password"
-            description="At least 12 characters, with upper and lower case letters, a number and a symbol"
+            description={describePasswordPolicy(passwordPolicy)}
           >
             {({ ref, ...field }) => (
               <PasswordInput
@@ -166,15 +186,14 @@ function SignupForm() {
 
 export default function SignupPage() {
   const { data: uiConfig, isLoading } = useUIConfig();
-  const router = useRouter();
   const token = getCookieFromDocument("token");
   const hasSession = token !== null && !isJwtExpired(token);
 
   useEffect(() => {
-    if (hasSession) {
-      router.replace("/ui");
+    if (hasSession && !isLoading) {
+      window.location.replace(uiHref(""));
     }
-  }, [hasSession, router]);
+  }, [hasSession, isLoading]);
 
   if (isLoading || hasSession) {
     return <LoadingScreen />;
@@ -182,5 +201,5 @@ export default function SignupPage() {
   if (!uiConfig?.self_signup_enabled) {
     return <SignupUnavailable />;
   }
-  return <SignupForm />;
+  return <SignupForm passwordPolicy={uiConfig.password_policy} />;
 }

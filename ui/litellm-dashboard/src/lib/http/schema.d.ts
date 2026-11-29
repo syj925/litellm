@@ -30758,7 +30758,7 @@ export interface components {
             self_serve_budget_policy?: ("disabled" | "lower_only" | "ceiling") | null;
             /**
              * Self Signup
-             * @description Public self sign-up for the Admin UI. Off unless `enabled: true` is set together with `tier_id`, a non-empty `models` list and `max_budget`, none of which have defaults. Each sign-up creates a personal organization on that tier, with those models and that budget, and an account that is its org admin. New free spend is bounded by `max_signups_per_hour` (default 30) times `max_budget` dollars per hour. Sign-up also needs `trusted_proxy_ranges`, HTTPS unless `allow_insecure_http: true`, no SSO and a database. Other keys: `budget_duration`, `max_attempts_per_source_per_hour` (default 5), `max_members_per_org` (default 10), `max_invites_per_org_per_hour` (default 20). Set `LITELLM_DISABLE_SELF_SIGNUP=true` to close it without a config change.
+             * @description Public self sign-up for the Admin UI. Off unless `enabled: true` is set together with `tier_id`, a non-empty `models` list and `max_budget`, none of which have defaults. Each sign-up creates a personal organization on that tier, with those models and that budget, and an account that is its org admin. New free spend is bounded by `max_signups_per_hour` (default 30) times `max_budget` dollars per hour. Sign-up also needs `trusted_proxy_ranges`, HTTPS unless `allow_insecure_http: true`, no SSO and a database. Other keys: `budget_duration`, `max_attempts_per_source_per_hour` (default 5), `max_members_per_org` (default 10, counted only for organizations created by sign-up), `max_invites_per_org_per_hour` (default 20). Set `LITELLM_DISABLE_SELF_SIGNUP=true` to close it without a config change.
              */
             self_signup?: (components["schemas"]["SelfSignupOff"] | components["schemas"]["SelfSignupOn"]) | null;
             /** @description Daily check of the spend LiteLLM captured against the provider's own bill (OpenAI via OPENAI_ADMIN_KEY). Publishes litellm_spend_capture_rate per provider and alerts when the ratio over the lookback window falls under the threshold (default 0.9). Off unless set. */
@@ -49020,6 +49020,7 @@ export interface components {
              * @default false
              */
             mcp_stdio_enabled: boolean;
+            password_policy?: components["schemas"]["UiPasswordPolicy"] | null;
             /** Proxy Base Url */
             proxy_base_url: string | null;
             /**
@@ -49041,6 +49042,19 @@ export interface components {
              * @default []
              */
             workers: components["schemas"]["WorkerRegistryEntry"][];
+        };
+        /** UiPasswordPolicy */
+        UiPasswordPolicy: {
+            /** Min Length */
+            min_length: number;
+            /** Require Lowercase */
+            require_lowercase: boolean;
+            /** Require Numbers */
+            require_numbers: boolean;
+            /** Require Special Characters */
+            require_special_characters: boolean;
+            /** Require Uppercase */
+            require_uppercase: boolean;
         };
         /** UnblockUsersResponse */
         UnblockUsersResponse: {

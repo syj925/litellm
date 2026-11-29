@@ -721,6 +721,18 @@ async def test_claim_of_a_still_permitted_invite_sets_the_password(
     prisma.db.litellm_usertable.update.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_claim_of_a_link_an_invite_email_issued_in_the_invitees_name_sets_the_password() -> None:
+    prisma = _prisma_for_invite_from(inviter_role="internal_user", target_password=None)
+    invite = prisma.db.litellm_invitationlink.find_unique.return_value
+    invite.created_by = invite.user_id
+
+    token = await _claim(prisma, AsyncMock(return_value={"token": "sk-generated-key"}))
+
+    assert jwt.decode(token, "sk-test", algorithms=["HS256"])["key"] == "sk-generated-key"
+    prisma.db.litellm_usertable.update.assert_called_once()
+
+
 _NOON: Final = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
 
 

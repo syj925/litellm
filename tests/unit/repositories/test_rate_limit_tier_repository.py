@@ -1,8 +1,14 @@
 import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Final
 
+import pytest
+
 from litellm.models.rate_limit_tier import TierModelLimit
-from litellm.repositories.rate_limit_tier_repository import Keep, SetTo, TierChanges
+from litellm.repositories.chunked_in import IN_LIST_CHUNK_SIZE
+from litellm.repositories.rate_limit_tier_repository import Keep, RateLimitTierRepository, SetTo, TierChanges
 
 
 def test_changes_write_only_the_named_columns() -> None:
@@ -30,3 +36,44 @@ def test_limits_are_written_as_json_without_unset_metrics() -> None:
 def test_the_spend_threshold_is_written_and_can_be_cleared() -> None:
     assert TierChanges(min_lifetime_spend=SetTo(250.0)).columns() == {"min_lifetime_spend": 250.0}
     assert TierChanges(min_lifetime_spend=SetTo(None)).columns() == {"min_lifetime_spend": None}
+
+
+@dataclass
+class _DailyOrganizationSpend:
+    spend_per_org: float
+    statement_sizes: tuple[int, ...] = ()
+
+    async def group_by(
+        self, by: Sequence[str], where: Mapping[str, Mapping[str, list[str]]], sum: Mapping[str, bool]
+    ) -> list[Mapping[str, object]]:
+        organization_ids: Final = where["organization_id"]["in"]
+        self.statement_sizes = (*self.statement_sizes, len(organization_ids))
+        return [
+            {"organization_id": organization_id, "_sum": {"spend": self.spend_per_org}}
+            for organization_id in organization_ids
+        ]
+
+
+@pytest.mark.asyncio
+async def test_lifetime_spend_of_more_orgs_than_one_statement_binds_sums_every_org() -> None:
+    spend_table: Final = _DailyOrganizationSpend(spend_per_org=2.5)
+    repository: Final = RateLimitTierRepository(
+        SimpleNamespace(db=SimpleNamespace(litellm_dailyorganizationspend=spend_table))
+    )
+    organization_ids: Final = tuple(f"org-{index}" for index in range(IN_LIST_CHUNK_SIZE + 1))
+
+    spend: Final = await repository.lifetime_spend((*organization_ids, organization_ids[0]))
+
+    assert spend == {organization_id: 2.5 for organization_id in organization_ids}
+    assert max(spend_table.statement_sizes) <= IN_LIST_CHUNK_SIZE
+
+
+@pytest.mark.asyncio
+async def test_lifetime_spend_of_no_orgs_runs_no_query() -> None:
+    spend_table: Final = _DailyOrganizationSpend(spend_per_org=1.0)
+    repository: Final = RateLimitTierRepository(
+        SimpleNamespace(db=SimpleNamespace(litellm_dailyorganizationspend=spend_table))
+    )
+
+    assert await repository.lifetime_spend(()) == {}
+    assert spend_table.statement_sizes == ()

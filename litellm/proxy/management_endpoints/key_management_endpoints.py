@@ -207,6 +207,7 @@ from litellm.types.proxy.management_endpoints.key_management_endpoints import (
     KeySearchWhere,
     SuccessfulKeyUpdate,
 )
+from litellm.types.proxy.management_endpoints.signup import self_signup_enabled_in_config
 from litellm.types.router import Deployment
 from litellm.types.utils import (
     BudgetConfig,
@@ -1443,15 +1444,24 @@ async def _bind_caller_organization(
     user_api_key_dict: UserAPIKeyAuth,
     team_table: LiteLLM_TeamTableCachedObj | None,
     prisma_client: PrismaClient | None,
+    self_signup_on: bool,
 ) -> GenerateKeyRequest:
     if (
         user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN.value
         or data.organization_id is not None
         or (team_table is not None and team_table.organization_id is not None)
         or prisma_client is None
-        or user_api_key_dict.user_id is None
     ):
         return data
+    if user_api_key_dict.user_id is None:
+        if user_api_key_dict.org_id is not None:
+            return data.model_copy(update={"organization_id": user_api_key_dict.org_id})
+        if not self_signup_on:
+            return data
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "This key is not part of an organization"},
+        )
     caller: Final = await _prisma_table(UserRepository(prisma_client)).find_unique(
         where={"user_id": user_api_key_dict.user_id},
         include={"organization_memberships": True},
@@ -1626,6 +1636,7 @@ async def _common_key_generation_helper(
         user_api_key_dict=user_api_key_dict,
         team_table=team_table,
         prisma_client=prisma_client,
+        self_signup_on=self_signup_enabled_in_config(_general_settings()),
     )
 
     await _enforce_custom_key_policy(
@@ -1829,7 +1840,10 @@ async def _common_key_generation_helper(
                 and team_table.organization_id is not None
                 and data.organization_id == team_table.organization_id
             )
-            if not _is_proxy_admin and not _org_inherited_from_team:
+            _org_of_calling_key: Final = (
+                user_api_key_dict.user_id is None and data.organization_id == user_api_key_dict.org_id
+            )
+            if not _is_proxy_admin and not _org_inherited_from_team and not _org_of_calling_key:
                 await _validate_caller_can_assign_key_org(
                     user_api_key_dict=user_api_key_dict,
                     organization_id=data.organization_id,

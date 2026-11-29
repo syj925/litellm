@@ -1260,7 +1260,7 @@ Model Info:
                 else TypeAdapter(InvitationModel).validate_python(
                     await create_invitation_for_user(
                         data=InvitationNew(user_id=recipient_user_id),
-                        user_api_key_dict=UserAPIKeyAuth(user_id=recipient_user_id),
+                        user_api_key_dict=UserAPIKeyAuth(),
                     ),
                     from_attributes=True,
                 )

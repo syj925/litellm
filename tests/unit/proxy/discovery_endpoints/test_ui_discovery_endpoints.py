@@ -622,3 +622,34 @@ def test_ui_config_reports_signup_availability_and_hides_the_hint_whenever_signu
     assert response.status_code == 200
     assert response.json()["self_signup_enabled"] is signup_enabled
     assert response.json()["hide_default_credentials_hint"] is hint_hidden
+
+
+def test_ui_config_reports_the_password_policy_the_server_enforces(monkeypatch: pytest.MonkeyPatch) -> None:
+    import litellm.proxy.proxy_server
+    from litellm.proxy.auth.password_policy import get_password_policy
+
+    settings: Final = {
+        "password_policy_min_length": 16,
+        "password_policy_require_special_characters": False,
+        "password_policy_require_uppercase": False,
+    }
+    monkeypatch.setattr(litellm.proxy.proxy_server, "general_settings", settings)
+    app: Final[FastAPI] = FastAPI()
+    app.include_router(router)
+
+    with (
+        patch("litellm.proxy.utils.get_server_root_path", return_value="/"),
+        patch("litellm.proxy.utils.get_proxy_base_url", return_value=None),
+        patch("litellm.proxy.auth.auth_utils.has_user_setup_sso", return_value=False),
+    ):
+        response: Final = TestClient(app).get("/.well-known/litellm-ui-config")
+
+    enforced: Final = get_password_policy(settings)
+    assert response.json()["password_policy"] == {
+        "min_length": enforced.min_length,
+        "require_uppercase": enforced.require_uppercase,
+        "require_lowercase": enforced.require_lowercase,
+        "require_numbers": enforced.require_numbers,
+        "require_special_characters": enforced.require_special_characters,
+    }
+    assert (enforced.min_length, enforced.require_uppercase, enforced.require_special_characters) == (16, False, False)

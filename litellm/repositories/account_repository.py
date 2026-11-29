@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeAlias
 
 from typing_extensions import assert_never
 
+from litellm.proxy.management_helpers.account_organization import account_origin_of
 from litellm.repositories.prisma_protocols import TableActions
 from litellm.repositories.table_repositories import PrismaTableRepository
 from litellm.types.proxy.auth.user_roles import LitellmUserRoles
@@ -31,6 +32,11 @@ class EmailTaken:
 
 @dataclass(frozen=True, slots=True)
 class OrgFull:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class LastOrgAdmin:
     pass
 
 
@@ -139,6 +145,28 @@ async def _lock_email_if_free(tx: _AccountTransaction, email: str) -> bool:
     return await tx.litellm_usertable.find_first(where=_email_filter(email)) is None
 
 
+async def _self_signup_org_is_full(tx: _AccountTransaction, organization_id: str, max_members: int) -> bool:
+    organization: Final = await tx.litellm_organizationtable.find_unique(where={"organization_id": organization_id})
+    if account_origin_of(organization) != "self_signup":
+        return False
+    members: Final = await tx.litellm_organizationmembership.count(where={"organization_id": organization_id})
+    return members >= max_members
+
+
+def _membership_key(organization_id: str, user_id: str) -> Mapping[str, object]:
+    return MappingProxyType({"user_id_organization_id": {"user_id": user_id, "organization_id": organization_id}})
+
+
+async def _is_last_admin_under_org_lock(tx: _AccountTransaction, organization_id: str, user_id: str) -> bool:
+    await tx.execute_raw("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    await tx.query_raw(_ORG_LOCK_SQL, organization_id)
+    admins: Final = await tx.litellm_organizationmembership.find_many(
+        where={"organization_id": organization_id, "user_role": LitellmUserRoles.ORG_ADMIN.value}
+    )
+    admin_ids: Final = frozenset(admin.user_id for admin in admins)
+    return user_id in admin_ids and admin_ids <= {user_id}
+
+
 class AccountRepository(PrismaTableRepository["prisma_models.LiteLLM_UserTable"]):
     table_name = "litellm_usertable"
 
@@ -207,10 +235,7 @@ class AccountRepository(PrismaTableRepository["prisma_models.LiteLLM_UserTable"]
             if not await _lock_email_if_free(tx, invite.email):
                 return EmailTaken()
             await tx.query_raw(_ORG_LOCK_SQL, invite.organization_id)
-            members: Final = await tx.litellm_organizationmembership.count(
-                where={"organization_id": invite.organization_id}
-            )
-            if members >= invite.max_members:
+            if await _self_signup_org_is_full(tx, invite.organization_id, invite.max_members):
                 return OrgFull()
             await tx.litellm_usertable.create(
                 data={
@@ -240,3 +265,22 @@ class AccountRepository(PrismaTableRepository["prisma_models.LiteLLM_UserTable"]
                 }
             )
         return OrgInviteCreated(user_id=user_id, invitation_id=invitation.id, expires_at=expires_at)
+
+    async def update_org_member_role(
+        self, organization_id: str, user_id: str, role: str, keep_an_admin: bool
+    ) -> LastOrgAdmin | None:
+        async with self._client.tx() as tx:
+            if keep_an_admin and await _is_last_admin_under_org_lock(tx, organization_id, user_id):
+                return LastOrgAdmin()
+            await tx.litellm_organizationmembership.update(
+                where=_membership_key(organization_id, user_id), data={"user_role": role}
+            )
+        return None
+
+    async def remove_org_member(
+        self, organization_id: str, user_id: str, keep_an_admin: bool
+    ) -> "prisma_models.LiteLLM_OrganizationMembership | LastOrgAdmin | None":
+        async with self._client.tx() as tx:
+            if keep_an_admin and await _is_last_admin_under_org_lock(tx, organization_id, user_id):
+                return LastOrgAdmin()
+            return await tx.litellm_organizationmembership.delete(where=_membership_key(organization_id, user_id))

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from pydantic import TypeAdapter
 from litellm.repositories.account_repository import (
     AccountRepository,
     EmailTaken,
+    LastOrgAdmin,
     NewOrgInvite,
     NewSelfSignupAccount,
     OrgFull,
@@ -36,17 +38,46 @@ def _matches(row: Mapping[str, object], where: Mapping[str, object]) -> bool:
     return all(_column_matches(row.get(column), condition) for column, condition in where.items())
 
 
+def _unique_key(where: Mapping[str, object]) -> Mapping[str, object]:
+    compound: Final = where.get("user_id_organization_id")
+    return _FILTER.validate_python(compound) if compound is not None else where
+
+
 @dataclass
 class FakeTable:
     rows: tuple[Mapping[str, object], ...] = ()
     generated_key: str | None = None
+    reads: tuple[str, ...] = ()
 
     async def find_first(self, where: Mapping[str, object]) -> SimpleNamespace | None:
         found: Final = next((row for row in self.rows if _matches(row, where)), None)
         return None if found is None else SimpleNamespace(**found)
 
+    async def find_unique(self, where: Mapping[str, object]) -> SimpleNamespace | None:
+        return await self.find_first(where)
+
+    async def find_many(self, where: Mapping[str, object]) -> list[SimpleNamespace]:
+        found: Final = [SimpleNamespace(**row) for row in self.rows if _matches(row, where)]
+        self.reads = (*self.reads, "find_many")
+        await asyncio.sleep(0)
+        return found
+
     async def count(self, where: Mapping[str, object]) -> int:
-        return sum(1 for row in self.rows if _matches(row, where))
+        counted: Final = sum(1 for row in self.rows if _matches(row, where))
+        self.reads = (*self.reads, "count")
+        await asyncio.sleep(0)
+        return counted
+
+    async def update(self, where: Mapping[str, object], data: Mapping[str, object]) -> SimpleNamespace | None:
+        key: Final = _unique_key(where)
+        self.rows = tuple({**row, **data} if _matches(row, key) else row for row in self.rows)
+        return await self.find_first(key)
+
+    async def delete(self, where: Mapping[str, object]) -> SimpleNamespace | None:
+        key: Final = _unique_key(where)
+        deleted: Final = await self.find_first(key)
+        self.rows = tuple(row for row in self.rows if not _matches(row, key))
+        return deleted
 
     async def create(self, data: Mapping[str, object]) -> SimpleNamespace:
         generated: Final = (
@@ -65,27 +96,61 @@ class FakeDb:
     litellm_organizationmembership: FakeTable = field(default_factory=FakeTable)
     litellm_invitationlink: FakeTable = field(default_factory=lambda: FakeTable(generated_key="id"))
     raw_calls: tuple[tuple[object, ...], ...] = ()
+    held_locks: frozenset[tuple[object, ...]] = frozenset()
+    lock_released: asyncio.Condition = field(default_factory=asyncio.Condition)
 
-    async def execute_raw(self, query: str, *args: object) -> int:
-        self.raw_calls = (*self.raw_calls, (query, *args))
-        return 0
-
-    async def query_raw(self, query: str, *args: object) -> object:
-        self.raw_calls = (*self.raw_calls, (query, *args))
-        return [{"locked": 1}]
+    def record(self, *call: object) -> None:
+        self.raw_calls = (*self.raw_calls, call)
 
 
 @dataclass
 class FakeTransaction:
     db: FakeDb
+    held: frozenset[tuple[object, ...]] = frozenset()
 
-    async def __aenter__(self) -> FakeDb:
-        return self.db
+    async def __aenter__(self) -> "FakeTransaction":
+        return self
 
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
     ) -> None:
-        return None
+        async with self.db.lock_released:
+            self.db.held_locks = self.db.held_locks - self.held
+            self.db.lock_released.notify_all()
+
+    @property
+    def litellm_usertable(self) -> FakeTable:
+        return self.db.litellm_usertable
+
+    @property
+    def litellm_budgettable(self) -> FakeTable:
+        return self.db.litellm_budgettable
+
+    @property
+    def litellm_organizationtable(self) -> FakeTable:
+        return self.db.litellm_organizationtable
+
+    @property
+    def litellm_organizationmembership(self) -> FakeTable:
+        return self.db.litellm_organizationmembership
+
+    @property
+    def litellm_invitationlink(self) -> FakeTable:
+        return self.db.litellm_invitationlink
+
+    async def execute_raw(self, query: str, *args: object) -> int:
+        self.db.record(query, *args)
+        return 0
+
+    async def query_raw(self, query: str, *args: object) -> object:
+        self.db.record(query, *args)
+        lock: Final = (query, *args)
+        if "pg_advisory_xact_lock" in query:
+            async with self.db.lock_released:
+                await self.db.lock_released.wait_for(lambda: lock not in self.db.held_locks)
+                self.db.held_locks = self.db.held_locks | {lock}
+            self.held = self.held | {lock}
+        return [{"locked": 1}]
 
 
 @dataclass
@@ -235,9 +300,21 @@ async def test_org_invite_for_a_registered_email_leaves_that_account_alone() -> 
     assert client.db.litellm_invitationlink.rows == ()
 
 
+def _org_row(origin: str | None) -> Mapping[str, object]:
+    return {"organization_id": "org-1", "metadata": {} if origin is None else {"account_origin": origin}}
+
+
+def _members(count: int, organization_id: str = "org-1") -> tuple[Mapping[str, object], ...]:
+    return tuple(
+        {"user_id": f"member-{index}", "organization_id": organization_id, "user_role": "internal_user"}
+        for index in range(count)
+    )
+
+
 @pytest.mark.asyncio
 async def test_org_invite_stops_at_the_member_limit() -> None:
     client: Final = FakePrismaClient()
+    client.db.litellm_organizationtable.rows = (_org_row("self_signup"),)
     client.db.litellm_organizationmembership.rows = (
         {"user_id": "a", "organization_id": "org-1", "user_role": "org_admin"},
         {"user_id": "b", "organization_id": "org-1", "user_role": "internal_user"},
@@ -251,3 +328,103 @@ async def test_org_invite_stops_at_the_member_limit() -> None:
     assert full == OrgFull()
     assert isinstance(room, OrgInviteCreated)
     assert [row["user_id"] for row in client.db.litellm_usertable.rows] == [room.user_id]
+
+
+@pytest.mark.asyncio
+async def test_org_invite_does_not_cap_an_org_that_self_signup_did_not_create() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationtable.rows = (_org_row(None),)
+    client.db.litellm_organizationmembership.rows = _members(25)
+
+    created: Final = await AccountRepository(client).create_org_invite(_invite(max_members=10))
+
+    assert isinstance(created, OrgInviteCreated)
+    assert len(client.db.litellm_organizationmembership.rows) == 26
+
+
+@pytest.mark.asyncio
+async def test_concurrent_invites_never_push_a_self_signup_org_past_its_member_limit() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationtable.rows = (_org_row("self_signup"),)
+    client.db.litellm_organizationmembership.rows = _members(9)
+    repository: Final = AccountRepository(client)
+
+    outcomes: Final = await asyncio.gather(
+        repository.create_org_invite(_invite(email="first@example.com", max_members=10)),
+        repository.create_org_invite(_invite(email="second@example.com", max_members=10)),
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == ["OrgFull", "OrgInviteCreated"]
+    assert len(client.db.litellm_organizationmembership.rows) == 10
+
+
+@pytest.mark.asyncio
+async def test_org_invite_pins_read_committed_and_both_locks_before_counting_members() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationtable.rows = (_org_row("self_signup"),)
+
+    await AccountRepository(client).create_org_invite(_invite(email="Bob@Example.com"))
+
+    statements: Final = [(str(call[0]).split("(")[0].strip(), *call[1:]) for call in client.db.raw_calls]
+    assert statements == [
+        ("SET TRANSACTION ISOLATION LEVEL READ COMMITTED",),
+        ("SELECT 1 AS locked FROM pg_advisory_xact_lock", "bob@example.com"),
+        ("SELECT 1 AS locked FROM pg_advisory_xact_lock", "org-1"),
+    ]
+    assert client.db.litellm_organizationmembership.reads == ("count",)
+
+
+def _admins(*user_ids: str) -> tuple[Mapping[str, object], ...]:
+    return tuple({"user_id": user_id, "organization_id": "org-1", "user_role": "org_admin"} for user_id in user_ids)
+
+
+def _org_admin_ids(client: FakePrismaClient) -> frozenset[object]:
+    return frozenset(
+        row["user_id"] for row in client.db.litellm_organizationmembership.rows if row["user_role"] == "org_admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_concurrent_demotions_of_the_last_two_admins_leave_one_admin() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationmembership.rows = _admins("owner-a", "owner-b")
+    repository: Final = AccountRepository(client)
+
+    outcomes: Final = await asyncio.gather(
+        repository.update_org_member_role("org-1", "owner-a", "internal_user", keep_an_admin=True),
+        repository.update_org_member_role("org-1", "owner-b", "internal_user", keep_an_admin=True),
+    )
+
+    assert sorted(repr(outcome) for outcome in outcomes) == sorted((repr(LastOrgAdmin()), repr(None)))
+    assert len(_org_admin_ids(client)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_concurrent_demotion_and_removal_of_the_last_two_admins_leave_one_admin() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationmembership.rows = _admins("owner-a", "owner-b")
+    repository: Final = AccountRepository(client)
+
+    demoted, removed = await asyncio.gather(
+        repository.update_org_member_role("org-1", "owner-a", "internal_user", keep_an_admin=True),
+        repository.remove_org_member("org-1", "owner-b", keep_an_admin=True),
+    )
+
+    assert (demoted is None) != isinstance(removed, SimpleNamespace)
+    assert len(_org_admin_ids(client)) == 1
+
+
+@pytest.mark.asyncio
+async def test_removing_the_last_admin_is_refused_unless_no_admin_has_to_remain() -> None:
+    client: Final = FakePrismaClient()
+    client.db.litellm_organizationmembership.rows = _admins("owner-a")
+    repository: Final = AccountRepository(client)
+
+    refused: Final = await repository.remove_org_member("org-1", "owner-a", keep_an_admin=True)
+    still_there: Final = _org_admin_ids(client)
+    removed: Final = await repository.remove_org_member("org-1", "owner-a", keep_an_admin=False)
+
+    assert refused == LastOrgAdmin()
+    assert still_there == {"owner-a"}
+    assert isinstance(removed, SimpleNamespace)
+    assert _org_admin_ids(client) == frozenset()

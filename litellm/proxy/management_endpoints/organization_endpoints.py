@@ -42,7 +42,7 @@ from litellm.proxy.auth.auth_checks import (
     get_jwt_key_mapping_cache_keys_for_tokens,
     get_user_object,
 )
-from litellm.proxy.auth.signup_throttle import FixedWindowCounter, Refused, admit_org_invite, signup_counter
+from litellm.proxy.auth.signup_throttle import FixedWindowCounter, Refused, account_counter, admit_org_invite
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.common_utils.auth_cache_invalidation_pubsub import evict_and_broadcast
 from litellm.proxy.common_utils.openai_error_payload import proxy_exception_for
@@ -74,6 +74,7 @@ from litellm.proxy.utils import PrismaClient, ProxyLogging
 from litellm.repositories.account_repository import (
     AccountRepository,
     EmailTaken,
+    LastOrgAdmin,
     NewOrgInvite,
     OrgFull,
     OrgInviteCreated,
@@ -1410,14 +1411,6 @@ async def organization_member_add(
 LAST_ORG_ADMIN_MESSAGE: Final = "An organization needs at least one admin"
 
 
-async def _is_last_org_admin(prisma_client: PrismaClient, organization_id: str, user_id: str | None) -> bool:
-    admins: Final = await _table(OrganizationMembershipRepository(prisma_client)).find_many(
-        where={"organization_id": organization_id, "user_role": LitellmUserRoles.ORG_ADMIN.value}
-    )
-    admin_ids: Final = frozenset(admin.user_id for admin in admins)
-    return user_id in admin_ids and admin_ids <= {user_id}
-
-
 @dataclass(frozen=True, slots=True)
 class MemberInviteWiring:
     invites: OrgInviteStore
@@ -1442,7 +1435,7 @@ def get_member_invite_wiring() -> MemberInviteWiring:
 
     return MemberInviteWiring(
         invites=AccountRepository(connected_client),
-        counter=signup_counter(redis_usage_cache),
+        counter=account_counter(redis_usage_cache),
         general_settings=general_settings_view(),
         verify_access=verify_access,
         clock=lambda: datetime.now(timezone.utc),
@@ -1622,25 +1615,17 @@ async def organization_member_update(
                     },
                 )
 
-        if (
-            data.role is not None
-            and data.role != LitellmUserRoles.ORG_ADMIN
-            and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN
-            and await _is_last_org_admin(prisma_client, data.organization_id, data.user_id)
+        if data.role is not None and isinstance(
+            await AccountRepository(prisma_client).update_org_member_role(
+                organization_id=data.organization_id,
+                user_id=existing_organization_membership.user_id,
+                role=data.role,
+                keep_an_admin=data.role != LitellmUserRoles.ORG_ADMIN
+                and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN,
+            ),
+            LastOrgAdmin,
         ):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": LAST_ORG_ADMIN_MESSAGE})
-
-        # Update member role
-        if data.role is not None:
-            await _table(OrganizationMembershipRepository(prisma_client)).update(
-                where={
-                    "user_id_organization_id": {
-                        "user_id": data.user_id,
-                        "organization_id": data.organization_id,
-                    }
-                },
-                data={"user_role": data.role},
-            )
         if data.max_budget_in_organization is not None:
             # if budget_id is None, create a new budget
             budget_id: Final = existing_organization_membership.budget_id or str(uuid.uuid4())
@@ -1723,19 +1708,18 @@ async def organization_member_delete(
             existing_user_email_row: Final = await find_member_if_email(data.user_email, prisma_client)
             data.user_id = existing_user_email_row.user_id
 
-        if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN and await _is_last_org_admin(
-            prisma_client, data.organization_id, data.user_id
-        ):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": LAST_ORG_ADMIN_MESSAGE})
+        if data.user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail={"error": "user_id or user_email is required"}
+            )
 
-        member_to_delete: Final = await _table(OrganizationMembershipRepository(prisma_client)).delete(
-            where={
-                "user_id_organization_id": {
-                    "user_id": data.user_id,
-                    "organization_id": data.organization_id,
-                }
-            }
+        member_to_delete: Final = await AccountRepository(prisma_client).remove_org_member(
+            organization_id=data.organization_id,
+            user_id=data.user_id,
+            keep_an_admin=user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN,
         )
+        if isinstance(member_to_delete, LastOrgAdmin):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": LAST_ORG_ADMIN_MESSAGE})
         return member_to_delete
 
     except Exception as e:

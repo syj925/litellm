@@ -15,7 +15,7 @@ from litellm.caching.in_memory_cache import InMemoryCache
 from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable
 from litellm.proxy._types import ProxyException
 from litellm.proxy.auth.login_utils import LoginResult
-from litellm.proxy.auth.signup_throttle import FixedWindowCounter, SignupThrottle
+from litellm.proxy.auth.signup_throttle import FixedWindowCounter, SignupCounters, SignupThrottle
 from litellm.proxy.management_endpoints.signup_endpoints import (
     ClosedReason,
     SignupClosed,
@@ -113,8 +113,11 @@ class Harness:
     breached: bool = False
     hashed: tuple[str, ...] = ()
     breach_checked: tuple[str, ...] = ()
-    counter: FixedWindowCounter = field(
-        default_factory=lambda: FixedWindowCounter(redis_cache=None, local=InMemoryCache())
+    counters: SignupCounters = field(
+        default_factory=lambda: SignupCounters(
+            sources=FixedWindowCounter(redis_cache=None, local=InMemoryCache()),
+            accounts=FixedWindowCounter(redis_cache=None, local=InMemoryCache()),
+        )
     )
 
     async def _hash(self, password: str) -> str:
@@ -136,7 +139,7 @@ class Harness:
         def service_for(request: Request, settings: SelfSignupOn) -> SignupService:
             return SignupService(
                 store=self.store,
-                throttle=SignupThrottle.from_request(request, general_settings, self.counter, settings),
+                throttle=SignupThrottle.from_request(request, general_settings, self.counters, settings),
                 password_policy=lambda password: password_policy_violation(password, general_settings),
                 breach_check=self._breach_check,
                 hasher=self._hash,
@@ -492,17 +495,25 @@ def test_a_malformed_body_is_unprocessable_and_writes_nothing(body: Mapping[str,
 
 
 @pytest.mark.parametrize(
-    ("general_settings", "env", "warning_count"),
+    ("general_settings", "env", "warned_settings"),
     [
-        pytest.param(_general_settings(), {}, 2, id="both_risks"),
-        pytest.param({**_general_settings(), "disable_env_credential_login": True}, {}, 1, id="ui_password_unset"),
+        pytest.param(_general_settings(), {}, ("disable_env_credential_login", "UI_PASSWORD"), id="both_risks"),
         pytest.param(
-            {**_general_settings(), "disable_env_credential_login": True}, {"UI_PASSWORD": "pw"}, 0, id="hardened"
+            {**_general_settings(), "disable_env_credential_login": True}, {}, ("UI_PASSWORD",), id="ui_password_unset"
         ),
-        pytest.param({"trusted_proxy_ranges": []}, {}, 0, id="signup_off"),
+        pytest.param(
+            _general_settings(), {"UI_PASSWORD": "pw"}, ("disable_env_credential_login",), id="env_login_still_on"
+        ),
+        pytest.param(
+            {**_general_settings(), "disable_env_credential_login": True}, {"UI_PASSWORD": "pw"}, (), id="hardened"
+        ),
+        pytest.param({"trusted_proxy_ranges": []}, {}, (), id="signup_off"),
     ],
 )
 def test_startup_warns_about_the_env_admin_login_only_while_signup_is_enabled(
-    general_settings: Mapping[str, object], env: Mapping[str, str], warning_count: int
+    general_settings: Mapping[str, object], env: Mapping[str, str], warned_settings: tuple[str, ...]
 ) -> None:
-    assert len(self_signup_startup_warnings(general_settings, env)) == warning_count
+    warnings: Final = self_signup_startup_warnings(general_settings, env)
+
+    assert len(warnings) == len(warned_settings)
+    assert all(setting in warning for warning, setting in zip(warnings, warned_settings, strict=True))

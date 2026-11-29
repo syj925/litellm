@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -7,7 +7,15 @@ from fastapi import Request
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from litellm.caching.in_memory_cache import InMemoryCache
-from litellm.proxy.auth.signup_throttle import Admitted, FixedWindowCounter, Refused, SignupThrottle
+from litellm.constants import SIGNUP_THROTTLE_MAX_TRACKED_COUNTERS
+from litellm.proxy.auth.signup_throttle import (
+    Admitted,
+    FixedWindowCounter,
+    Refused,
+    SignupCounters,
+    SignupThrottle,
+    signup_counters,
+)
 from litellm.types.proxy.management_endpoints.signup import SelfSignupOn
 
 WINDOW: Final = 3600
@@ -25,13 +33,18 @@ def _counter(clock: FakeClock) -> FixedWindowCounter:
     return FixedWindowCounter(redis_cache=None, local=InMemoryCache(clock=clock), clock=clock)
 
 
-def _settings(per_source: int) -> SelfSignupOn:
+def _counters(clock: FakeClock) -> SignupCounters:
+    return SignupCounters(sources=_counter(clock), accounts=_counter(clock))
+
+
+def _settings(per_source: int, per_hour: int = 30) -> SelfSignupOn:
     return SelfSignupOn(
         enabled=True,
         tier_id="free",
         models=("gpt-mini",),
         max_budget=0,
         max_attempts_per_source_per_hour=per_source,
+        max_signups_per_hour=per_hour,
     )
 
 
@@ -116,7 +129,7 @@ async def test_redis_count_over_the_limit_refuses_with_the_key_ttl() -> None:
 
 @pytest.mark.asyncio
 async def test_two_ipv6_addresses_in_one_64_share_a_bucket() -> None:
-    counter: Final = _counter(FakeClock())
+    counter: Final = _counters(FakeClock())
     general_settings: Final[Mapping[str, object]] = {"trusted_proxy_ranges": []}
     settings: Final = _settings(per_source=1)
 
@@ -137,7 +150,7 @@ async def test_two_ipv6_addresses_in_one_64_share_a_bucket() -> None:
 
 @pytest.mark.asyncio
 async def test_a_spoofed_leftmost_forwarded_for_lands_in_the_real_clients_bucket() -> None:
-    counter: Final = _counter(FakeClock())
+    counter: Final = _counters(FakeClock())
     general_settings: Final[Mapping[str, object]] = {"trusted_proxy_ranges": ["10.0.0.0/8"]}
     settings: Final = _settings(per_source=1)
 
@@ -156,7 +169,7 @@ async def test_a_spoofed_leftmost_forwarded_for_lands_in_the_real_clients_bucket
 async def test_the_login_rate_limit_kill_switch_does_not_disable_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LITELLM_DISABLE_LOGIN_RATE_LIMIT", "true")
     throttle: Final = SignupThrottle.from_request(
-        _request("203.0.113.7"), {"trusted_proxy_ranges": []}, _counter(FakeClock()), _settings(per_source=1)
+        _request("203.0.113.7"), {"trusted_proxy_ranges": []}, _counters(FakeClock()), _settings(per_source=1)
     )
 
     first: Final = await throttle.admit_source()
@@ -164,3 +177,36 @@ async def test_the_login_rate_limit_kill_switch_does_not_disable_it(monkeypatch:
 
     assert first == Admitted()
     assert isinstance(second, Refused)
+
+
+@pytest.fixture
+def production_counters() -> Iterator[SignupCounters]:
+    counters: Final = signup_counters(None)
+    caches: Final = tuple(
+        counter.local for counter in (counters.sources, counters.accounts) if isinstance(counter.local, InMemoryCache)
+    )
+    _ = [cache.flush_cache() for cache in caches]
+    yield counters
+    _ = [cache.flush_cache() for cache in caches]
+
+
+@pytest.mark.asyncio
+async def test_churning_through_sources_never_evicts_the_global_signup_count(
+    production_counters: SignupCounters,
+) -> None:
+    settings: Final = _settings(per_source=5, per_hour=1)
+
+    def throttle(source: int) -> SignupThrottle:
+        return SignupThrottle.from_request(
+            _request(f"2001:db8:{source:x}::1"), {"trusted_proxy_ranges": []}, production_counters, settings
+        )
+
+    first_signup: Final = await throttle(0).admit_global()
+    churned: Final = [
+        await throttle(source).admit_source() for source in range(1, SIGNUP_THROTTLE_MAX_TRACKED_COUNTERS + 2)
+    ]
+    after_churn: Final = await throttle(0).admit_global()
+
+    assert first_signup == Admitted()
+    assert set(churned) == {Admitted()}
+    assert isinstance(after_churn, Refused)

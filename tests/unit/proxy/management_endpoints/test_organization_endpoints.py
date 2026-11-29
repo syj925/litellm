@@ -1,6 +1,7 @@
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING, Final, Mapping
@@ -1778,10 +1779,12 @@ def _org_admin_caller() -> "UserAPIKeyAuth":
     return UserAPIKeyAuth(user_id="owner-1", user_role=LitellmUserRoles.INTERNAL_USER)
 
 
-def _invite_request(email: str = "Bob@Example.com", role: str = "member") -> "MemberInviteRequest":
+def _invite_request(
+    email: str = "Bob@Example.com", role: str = "member", organization_id: str = "org-1"
+) -> "MemberInviteRequest":
     from litellm.types.proxy.management_endpoints.signup import MemberInviteRequest
 
-    return MemberInviteRequest.model_validate({"organization_id": "org-1", "email": email, "role": role})
+    return MemberInviteRequest.model_validate({"organization_id": organization_id, "email": email, "role": role})
 
 
 @pytest.mark.asyncio
@@ -1881,7 +1884,10 @@ async def test_member_invite_stops_at_the_org_member_limit() -> None:
 
     client: Final = FakePrismaClient(
         db=FakeDb(
-            litellm_organizationmembership=FakeTable(rows=({"user_id": "owner-1", "organization_id": "org-1"},))
+            litellm_organizationtable=FakeTable(
+                rows=({"organization_id": "org-1", "metadata": {"account_origin": "self_signup"}},)
+            ),
+            litellm_organizationmembership=FakeTable(rows=({"user_id": "owner-1", "organization_id": "org-1"},)),
         )
     )
 
@@ -1913,10 +1919,20 @@ async def test_member_invite_is_throttled_per_org() -> None:
             data=_invite_request(email="second@example.com"), user_api_key_dict=_org_admin_caller(), wiring=wiring
         )
 
+    other_org: Final = await organization_member_invite(
+        data=_invite_request(email="third@example.com", organization_id="org-2"),
+        user_api_key_dict=_org_admin_caller(),
+        wiring=wiring,
+    )
+
     assert exc_info.value.status_code == 429
     assert exc_info.value.headers is not None
     assert int(exc_info.value.headers["Retry-After"]) > 0
-    assert [row["user_email"] for row in client.db.litellm_usertable.rows] == ["first@example.com"]
+    assert [(row["user_email"], row["organization_id"]) for row in client.db.litellm_usertable.rows] == [
+        ("first@example.com", "org-1"),
+        ("third@example.com", "org-2"),
+    ]
+    assert other_org.user_id == client.db.litellm_usertable.rows[1]["user_id"]
 
 
 def _org_admin_member_db(admin_ids: tuple[str, ...]) -> SimpleNamespace:
@@ -1935,6 +1951,7 @@ def _org_admin_member_db(admin_ids: tuple[str, ...]) -> SimpleNamespace:
             return None
         row = MagicMock()
         row.budget_id = None
+        row.user_id = found.user_id
         row.model_dump.return_value = {
             "user_id": found.user_id,
             "organization_id": "org-1",
@@ -1944,16 +1961,27 @@ def _org_admin_member_db(admin_ids: tuple[str, ...]) -> SimpleNamespace:
         }
         return row
 
+    membership_table: Final = SimpleNamespace(
+        find_many=find_many, find_unique=find_unique, update=AsyncMock(), delete=AsyncMock()
+    )
+
+    @asynccontextmanager
+    async def tx() -> AsyncIterator[SimpleNamespace]:
+        yield SimpleNamespace(
+            litellm_organizationmembership=membership_table,
+            execute_raw=AsyncMock(return_value=0),
+            query_raw=AsyncMock(return_value=[{"locked": 1}]),
+        )
+
     return SimpleNamespace(
+        tx=tx,
         db=SimpleNamespace(
             litellm_organizationtable=SimpleNamespace(find_unique=AsyncMock(return_value=SimpleNamespace())),
-            litellm_organizationmembership=SimpleNamespace(
-                find_many=find_many, find_unique=find_unique, update=AsyncMock(), delete=AsyncMock()
-            ),
+            litellm_organizationmembership=membership_table,
             litellm_usertable=SimpleNamespace(
                 find_unique=AsyncMock(return_value=SimpleNamespace(user_role="internal_user"))
             ),
-        )
+        ),
     )
 
 

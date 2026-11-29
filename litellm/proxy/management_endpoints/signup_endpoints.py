@@ -18,7 +18,7 @@ from litellm.proxy.auth.ip_address_utils import IPAddressUtils
 from litellm.proxy.auth.login_throttle import declared_proxy_ranges
 from litellm.proxy.auth.login_utils import LoginResult, issue_ui_session_response, mint_password_session
 from litellm.proxy.auth.password_policy import is_password_breached, validate_password_policy
-from litellm.proxy.auth.signup_throttle import Refused, SignupThrottle, signup_counter
+from litellm.proxy.auth.signup_throttle import Refused, SignupThrottle, signup_counters
 from litellm.proxy.common_utils.custom_openapi_spec import inline_request_body
 from litellm.proxy.common_utils.timezone_utils import get_budget_reset_time
 from litellm.proxy.utils import hash_password
@@ -376,7 +376,7 @@ def get_signup_wiring() -> SignupWiring:
         return SignupService(
             store=AccountRepository(prisma_client),
             throttle=SignupThrottle.from_request(
-                request, general_settings, signup_counter(redis_usage_cache), settings
+                request, general_settings, signup_counters(redis_usage_cache), settings
             ),
             password_policy=lambda password: password_policy_violation(password, general_settings),
             breach_check=lambda password: is_password_breached(password, general_settings),

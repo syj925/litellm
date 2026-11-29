@@ -1265,3 +1265,34 @@ async def test_soft_budget_alerts_webhook(entity_info):
         assert logged_webhook_event.user_email == entity_info.user_email
         assert logged_webhook_event.key_alias == entity_info.key_alias
         assert logged_webhook_event.event_group == entity_info.event_group
+
+
+@pytest.mark.asyncio
+async def test_invite_email_link_is_issued_by_the_proxy_admin_not_the_recipient(monkeypatch: pytest.MonkeyPatch):
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    @dataclass
+    class InvitationTable:
+        rows: tuple[SimpleNamespace, ...] = ()
+
+        async def find_many(self, where: dict[str, str], order: dict[str, str]) -> list[SimpleNamespace]:
+            return [row for row in self.rows if row.user_id == where["user_id"]]
+
+        async def create(self, data: dict[str, object]) -> SimpleNamespace:
+            row: Final = SimpleNamespace(id=f"invite-{len(self.rows) + 1}", is_accepted=False, accepted_at=None, **data)
+            self.rows = (*self.rows, row)
+            return row
+
+    invitations: Final = InvitationTable()
+    monkeypatch.setattr(
+        "litellm.proxy.proxy_server.prisma_client",
+        SimpleNamespace(db=SimpleNamespace(litellm_invitationlink=invitations)),
+    )
+    monkeypatch.setattr("litellm.proxy.proxy_server.litellm_proxy_admin_name", "proxy-admin")
+
+    link: Final = await SlackAlerting()._construct_user_invitation_link("new-user", "https://proxy.test/")
+
+    (invite,) = invitations.rows
+    assert link == f"https://proxy.test/ui/onboarding?invitation_id={invite.id}"
+    assert (invite.user_id, invite.created_by, invite.updated_by) == ("new-user", "proxy-admin", "proxy-admin")

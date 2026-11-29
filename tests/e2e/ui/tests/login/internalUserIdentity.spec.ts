@@ -20,7 +20,7 @@ test.describe("Navbar identity scoping", () => {
     // The account menu button carries the user's role and email/id in its
     // aria-label (see UserDropdown.tsx). Match by partial role.
     const accountButton = page.locator('button[aria-label^="Account menu"]').first();
-    await expect(accountButton).toHaveAttribute("aria-label", /Internal User/, { timeout: 5_000 });
+    await expect(accountButton).toHaveAttribute("aria-label", /— Member —/, { timeout: 5_000 });
     await expect(accountButton).toHaveAttribute(
       "aria-label",
       new RegExp(`signed in as (${escapeRegExp(E2E_INTERNAL_USER_EMAIL)}|${escapeRegExp(E2E_INTERNAL_USER_ID)})`),
@@ -40,7 +40,8 @@ test.describe("Navbar identity scoping", () => {
     // proxy admin's email/id, which would indicate a session/scope leak.
     await expect(popup.getByText(E2E_INTERNAL_USER_EMAIL)).toBeVisible({ timeout: 5_000 });
     await expect(popup.getByText(E2E_INTERNAL_USER_ID)).toBeVisible({ timeout: 5_000 });
-    await expect(popup.getByText("Internal User", { exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(popup.getByText("Member", { exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(popup.getByText("Internal User", { exact: true })).toHaveCount(0);
     await expect(popup.getByText(E2E_PROXY_ADMIN_EMAIL)).toHaveCount(0);
     await expect(popup.getByText(E2E_PROXY_ADMIN_USER_ID)).toHaveCount(0);
   });

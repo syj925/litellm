@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
@@ -23506,11 +23506,19 @@ def _caller_row(*organization_ids: str, account_origin: str | None = None) -> Li
     )
 
 
+_SELF_SIGNUP_ON: Final = MappingProxyType(
+    {"self_signup": {"enabled": True, "tier_id": "free", "models": ["gpt-x"], "max_budget": 0}}
+)
+
+
 async def _generate_key_as(
-    caller: LiteLLM_UserTable,
+    caller: LiteLLM_UserTable | None,
     *,
     role: LitellmUserRoles = LitellmUserRoles.INTERNAL_USER,
     organization_id: str | None = None,
+    caller_key: UserAPIKeyAuth | None = None,
+    team_table: LiteLLM_TeamTableCachedObj | None = None,
+    general_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> Mapping[str, object]:
     prisma_client: Final = MagicMock()
     prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=caller)
@@ -23520,6 +23528,7 @@ async def _generate_key_as(
         patch("litellm.proxy.proxy_server.llm_router", None),
         patch("litellm.proxy.proxy_server.premium_user", False),
         patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
+        patch("litellm.proxy.proxy_server.general_settings", dict(general_settings)),
         patch(  # test-quality-ok: the org row read is the database boundary
             "litellm.proxy.management_endpoints.key_management_endpoints.get_org_object",
             new_callable=AsyncMock,
@@ -23536,9 +23545,9 @@ async def _generate_key_as(
     ):
         await _common_key_generation_helper(
             data=GenerateKeyRequest(organization_id=organization_id),
-            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role),
+            user_api_key_dict=caller_key or UserAPIKeyAuth(user_id="alice", user_role=role),
             litellm_changed_by=None,
-            team_table=None,
+            team_table=team_table,
         )
     saved: Final = generate_key.await_args
     assert saved is not None
@@ -23590,5 +23599,78 @@ async def test_an_explicit_org_the_caller_is_not_in_is_still_refused():
 @pytest.mark.asyncio
 async def test_a_proxy_admin_key_made_without_an_org_stays_unbound():
     saved: Final = await _generate_key_as(_caller_row("org-1"), role=LitellmUserRoles.PROXY_ADMIN)
+
+    assert "organization_id" not in saved
+
+
+@pytest.mark.parametrize(
+    "caller_org_ids",
+    [("org-1", "org-2"), ("org-2",)],
+    ids=["multi-org-caller", "caller-in-another-org"],
+)
+@pytest.mark.asyncio
+async def test_a_key_for_a_team_in_an_org_takes_the_teams_org_not_the_callers(caller_org_ids: tuple[str, ...]):
+    saved: Final = await _generate_key_as(
+        _caller_row(*caller_org_ids),
+        team_table=LiteLLM_TeamTableCachedObj(team_id="t1", organization_id="org-1"),
+    )
+
+    assert saved["organization_id"] == "org-1"
+
+
+@pytest.mark.asyncio
+async def test_binding_leaves_a_team_key_to_the_teams_org_even_for_a_multi_org_caller():
+    from litellm.proxy.management_endpoints.key_management_endpoints import _bind_caller_organization
+
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=_caller_row("org-1", "org-2"))
+    request: Final = GenerateKeyRequest(team_id="t1")
+
+    bound: Final = await _bind_caller_organization(
+        data=request,
+        user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=LitellmUserRoles.INTERNAL_USER),
+        team_table=LiteLLM_TeamTableCachedObj(team_id="t1", organization_id="org-1"),
+        prisma_client=prisma_client,
+        self_signup_on=True,
+    )
+
+    assert bound == request
+
+
+_ORGLESS_TEAM: Final = LiteLLM_TeamTableCachedObj(team_id="t1", organization_id=None)
+
+
+@pytest.mark.asyncio
+async def test_a_service_account_key_on_an_orgless_team_binds_new_keys_to_its_own_org():
+    saved: Final = await _generate_key_as(
+        None,
+        caller_key=UserAPIKeyAuth(user_id=None, org_id="org-1", team_id="t1", api_key="sk-sa"),
+        team_table=_ORGLESS_TEAM,
+        general_settings=_SELF_SIGNUP_ON,
+    )
+
+    assert saved["organization_id"] == "org-1"
+
+
+@pytest.mark.asyncio
+async def test_a_service_account_key_without_an_org_cannot_make_keys_while_signup_is_on():
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_as(
+            None,
+            caller_key=UserAPIKeyAuth(user_id=None, team_id="t1", api_key="sk-sa"),
+            team_table=_ORGLESS_TEAM,
+            general_settings=_SELF_SIGNUP_ON,
+        )
+
+    assert (exc.value.status_code, exc.value.detail) == (403, {"error": "This key is not part of an organization"})
+
+
+@pytest.mark.asyncio
+async def test_a_service_account_key_without_an_org_keeps_making_unbound_keys_while_signup_is_off():
+    saved: Final = await _generate_key_as(
+        None,
+        caller_key=UserAPIKeyAuth(user_id=None, team_id="t1", api_key="sk-sa"),
+        team_table=_ORGLESS_TEAM,
+    )
 
     assert "organization_id" not in saved

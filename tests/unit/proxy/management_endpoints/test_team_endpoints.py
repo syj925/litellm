@@ -19436,10 +19436,14 @@ def _users_with_org_memberships(*users: tuple[str, str, tuple[str, ...]]) -> Asy
             case _:
                 return row.user_id == lookup["user_id"]
 
-    async def find_many(
-        where: Mapping[str, Sequence[Mapping[str, object]]], include: object = None
-    ) -> list[SimpleNamespace]:
-        return [row for row in rows if any(matches(row, lookup) for lookup in where["OR"])]
+    async def find_many(where: Mapping[str, object], include: object = None) -> list[SimpleNamespace]:
+        match where:
+            case {"OR": [*lookups]}:
+                return [row for row in rows if any(matches(row, lookup) for lookup in lookups)]
+            case {"user_id": {"in": [*user_ids]}}:
+                return [row for row in rows if row.user_id in user_ids]
+            case _:
+                raise AssertionError(f"unexpected user lookup {where}")
 
     return AsyncMock(side_effect=find_many)
 
@@ -19453,8 +19457,16 @@ def _users_with_org_memberships(*users: tuple[str, str, tuple[str, ...]]) -> Asy
         (Member(user_id="never-created", role="user"), False),
         (Member(user_email="TEAMMATE@example.com", role="user"), True),
         (Member(user_id="teammate", role="admin"), True),
+        (Member(user_email="bob@example.com", role="user"), False),
     ],
-    ids=["proxy-admin-outside-org", "outsider-by-email", "unknown-user", "org-member-by-email", "org-member-by-id"],
+    ids=[
+        "proxy-admin-outside-org",
+        "outsider-by-email",
+        "unknown-user",
+        "org-member-by-email",
+        "org-member-by-id",
+        "email-also-matching-a-case-variant-outside-the-org",
+    ],
 )
 async def test_non_admin_can_only_add_members_of_the_teams_org(
     monkeypatch: pytest.MonkeyPatch, member: Member, allowed: bool
@@ -19467,6 +19479,8 @@ async def test_non_admin_can_only_add_members_of_the_teams_org(
         ("default_user_id", "admin@example.com", ()),
         ("outsider", "outsider@example.com", ("org-2",)),
         ("teammate", "teammate@example.com", ("org-1",)),
+        ("bob-org-1", "Bob@example.com", ("org-1",)),
+        ("bob-org-2", "bob@example.com", ("org-2",)),
     )
     monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", prisma_client)
     monkeypatch.setattr("litellm.proxy.proxy_server.premium_user", True)
@@ -19514,3 +19528,109 @@ async def test_non_admin_can_only_add_members_of_the_teams_org(
             )
 
     assert add_members.await_count == (1 if allowed else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("caller", "removed"),
+    [
+        (UserAPIKeyAuth(user_role=LitellmUserRoles.INTERNAL_USER, user_id="org-admin"), False),
+        (UserAPIKeyAuth(user_role=LitellmUserRoles.PROXY_ADMIN, user_id="admin"), True),
+    ],
+    ids=["org-admin", "proxy-admin"],
+)
+async def test_only_a_proxy_admin_can_remove_a_team_from_its_organization(
+    disable_audit_logging_for_mocked_team: None, caller: UserAPIKeyAuth, removed: bool
+) -> None:
+    from fastapi import Request
+
+    from litellm.proxy._types import ProxyException, UpdateTeamRequest
+    from litellm.proxy.management_endpoints.team_endpoints import update_team
+
+    org: Final = MagicMock(spec=LiteLLM_OrganizationTable)
+    org.organization_id = "org-1"
+    org.models = []
+    org.litellm_budget_table = None
+    existing_team: Final = MagicMock(team_id="team-1", organization_id="org-1", max_budget=None, model_id=None)
+    existing_team.model_dump.return_value = {"team_id": "team-1", "organization_id": "org-1", "members_with_roles": []}
+    updated_team: Final = MagicMock(team_id="team-1", organization_id=None, litellm_model_table=None)
+    updated_team.model_dump.return_value = {"team_id": "team-1", "organization_id": None}
+
+    with (
+        _org_admins(("org-admin", "org-1")),
+        patch("litellm.proxy.proxy_server.prisma_client") as prisma,
+        patch("litellm.proxy.proxy_server.user_api_key_cache") as cache,
+        patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
+        patch("litellm.proxy.management_endpoints.team_endpoints.get_org_object", new=AsyncMock(return_value=org)),
+    ):
+        prisma.db.litellm_teamtable.find_unique = AsyncMock(return_value=existing_team)
+        prisma.db.litellm_teamtable.update = AsyncMock(return_value=updated_team)
+        prisma.jsonify_team_object = lambda db_data: db_data
+        cache.async_get_cache = AsyncMock(return_value=None)
+        cache.async_set_cache = AsyncMock()
+        update = update_team(
+            data=UpdateTeamRequest(team_id="team-1", organization_id=""),
+            http_request=MagicMock(spec=Request),
+            user_api_key_dict=caller,
+        )
+        if removed:
+            await update
+            assert prisma.db.litellm_teamtable.update.await_args.kwargs["data"]["organization_id"] is None
+        else:
+            with pytest.raises(ProxyException) as exc_info:
+                await update
+            assert (exc_info.value.code, exc_info.value.message) == (
+                "403",
+                str({"error": "Only a proxy admin can remove a team from its organization"}),
+            )
+            prisma.db.litellm_teamtable.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("member", "allowed"),
+    [
+        (Member(user_id="default_user_id", role="user"), False),
+        (Member(user_id="outsider", role="user"), False),
+        (Member(user_email="victim@corp.com", role="user"), False),
+        (Member(user_id="teammate", role="user"), True),
+    ],
+    ids=["proxy-admin-outside-org", "other-tenant-user", "unknown-email", "org-member"],
+)
+async def test_new_team_only_takes_initial_members_from_the_teams_org(
+    mock_db_client: MagicMock, monkeypatch: pytest.MonkeyPatch, member: Member, allowed: bool
+) -> None:
+    monkeypatch.setattr(litellm, "default_team_settings", None)
+    monkeypatch.setattr(litellm, "default_team_params", {})
+    team_create: Final = _wire_new_team_prisma(mock_db_client)
+    mock_db_client.db.litellm_usertable.find_many = _users_with_org_memberships(
+        ("default_user_id", "admin@example.com", ()),
+        ("outsider", "outsider@example.com", ("org-2",)),
+        ("teammate", "teammate@example.com", ("org-1",)),
+    )
+    add_members: Final = AsyncMock(return_value=(MagicMock(), [], []))
+
+    with (
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints.get_org_object",
+            new=AsyncMock(return_value=MagicMock()),
+        ),
+        patch("litellm.proxy.management_endpoints.team_endpoints._check_org_team_limits", new=AsyncMock()),
+        patch("litellm.proxy.management_endpoints.team_endpoints._add_team_members_to_team", add_members),
+    ):
+        create = new_team(
+            data=NewTeamRequest(team_alias="t", organization_id="org-1", members_with_roles=[member]),
+            http_request=MagicMock(spec=Request),
+            user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
+        )
+        if allowed:
+            await create
+        else:
+            with pytest.raises(ProxyException) as exc_info:
+                await create
+            assert (exc_info.value.code, exc_info.value.message) == (
+                "403",
+                str({"error": "You can only add members of this team's organization"}),
+            )
+
+    assert (team_create.await_count, add_members.await_count) == ((1, 1) if allowed else (0, 0))

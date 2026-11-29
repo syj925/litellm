@@ -458,7 +458,7 @@ async def non_admin_invite_allowed(inviter_user_id: str, target_user_id: str, pr
 async def invitation_still_permitted(
     created_by: str, target_user_id: str, prisma_client: "PrismaClient", proxy_admin_name: str
 ) -> bool:
-    if created_by == proxy_admin_name:
+    if created_by in (proxy_admin_name, target_user_id):
         return True
     inviter: Final = await UserRepository(prisma_client).table.find_unique(where={"user_id": created_by})
     if inviter is not None and inviter.user_role == LitellmUserRoles.PROXY_ADMIN.value:

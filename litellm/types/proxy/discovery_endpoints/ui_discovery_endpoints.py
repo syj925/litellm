@@ -1,7 +1,17 @@
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from litellm.types.llms.base import LiteLLMBaseModel
 from litellm.types.proxy.control_plane_endpoints import WorkerRegistryEntry
+
+
+class UiPasswordPolicy(LiteLLMBaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    min_length: int
+    require_uppercase: bool
+    require_lowercase: bool
+    require_numbers: bool
+    require_special_characters: bool
 
 
 class UiDiscoveryEndpoints(LiteLLMBaseModel):
@@ -17,4 +27,5 @@ class UiDiscoveryEndpoints(LiteLLMBaseModel):
     use_si_terminology: bool = False
     claude_code_marketplace_auth_required: bool = False
     self_signup_enabled: bool = False
+    password_policy: UiPasswordPolicy | None = None
     workers: list[WorkerRegistryEntry] = Field(default=[])
