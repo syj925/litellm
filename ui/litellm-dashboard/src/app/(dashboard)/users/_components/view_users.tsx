@@ -15,6 +15,7 @@ import {
   UserListResponse,
 } from "@/components/networking";
 import OnboardingModal, { InvitationLink } from "@/components/onboarding_link";
+import { InviteTeammateButton } from "@/components/organization/InviteMemberModal";
 
 import { DEBOUNCE_WAIT_MS } from "@/utils/debounceConstants";
 import { all_admin_roles, isAdminRole, isProxyAdminRole } from "@/utils/roles";
@@ -329,6 +330,13 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
           )}
           {!userListQuery.isLoading && userID && accessToken && (
             <>
+              {!isProxyAdmin && (
+                <InviteTeammateButton
+                  userId={userID}
+                  onInvited={() => queryClient.invalidateQueries({ queryKey: ["userList"] })}
+                />
+              )}
+
               {isProxyAdmin && (
                 <CreateUserButton userID={userID} accessToken={accessToken} possibleUIRoles={possibleUIRoles} />
               )}

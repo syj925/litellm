@@ -23,7 +23,7 @@ interface OnboardingProps {
   isInvitationLinkModalVisible: boolean;
   setIsInvitationLinkModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
   baseUrl: string;
-  invitationLinkData: InvitationLink | null;
+  invitationLinkData: Pick<InvitationLink, "id" | "user_id" | "has_user_setup_sso"> | null;
   modalType?: "invitation" | "resetPassword";
 }
 

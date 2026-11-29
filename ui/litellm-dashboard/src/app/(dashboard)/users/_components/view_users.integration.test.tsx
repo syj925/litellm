@@ -31,6 +31,11 @@ vi.mock("@/components/networking", () => ({
   }),
 }));
 
+const mockUseOrganizations = vi.fn();
+vi.mock("@/app/(dashboard)/hooks/organizations/useOrganizations", () => ({
+  useOrganizations: () => mockUseOrganizations(),
+}));
+
 // The detail view has its own test; stub it so this file covers the parent's swap.
 vi.mock("./view_users/user_info_view", () => ({
   default: function UserInfoViewMock({ userId, startInEditMode }: { userId: string; startInEditMode?: boolean }) {
@@ -95,6 +100,7 @@ const renderDashboard = (overrides: Partial<typeof defaultProps> = {}) =>
 describe("ViewUserDashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseOrganizations.mockReturnValue({ data: [] });
     userListCall.mockResolvedValue({
       users: [makeUser("user-1", "test@example.com")],
       total: 1,
@@ -160,6 +166,26 @@ describe("ViewUserDashboard", () => {
     expect(screen.queryByTestId("toggle-user-selection")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /\+ add user/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /\+ bulk invite users/i })).not.toBeInTheDocument();
+  });
+
+  it("offers Invite teammate to an org admin who is not a proxy admin, and only to them", async () => {
+    mockUseOrganizations.mockReturnValue({
+      data: [
+        {
+          organization_id: "org-1",
+          organization_alias: "Acme",
+          members: [{ user_id: "admin-user-id", user_role: "org_admin" }],
+        },
+      ],
+    });
+
+    const { unmount } = renderDashboard({ userRole: "Internal User" });
+    expect(await screen.findByRole("button", { name: "Invite teammate" })).toBeInTheDocument();
+    unmount();
+
+    renderDashboard();
+    expect(await screen.findByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite teammate" })).not.toBeInTheDocument();
   });
 
   it("keeps actions unavailable while the user list is loading", () => {

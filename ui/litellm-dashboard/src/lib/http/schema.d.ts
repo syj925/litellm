@@ -11840,6 +11840,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/organization/member_invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Organization Member Invite
+         * @description Create a passwordless account for a new teammate in an organization, plus an invitation link they use to set
+         *     a password. Only proxy admins and admins of the organization may call it. No email is sent: share the link
+         *     `<proxy>/ui/onboarding?invitation_id=<invitation_id>` with the invitee.
+         */
+        post: operations["organization_member_invite_organization_member_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/organization/member_update": {
         parameters: {
             query?: never;
@@ -38796,6 +38818,33 @@ export interface components {
              * @description The unique ID of the user to add. Either user_id or user_email must be provided
              */
             user_id?: string | null;
+        };
+        /** MemberInviteRequest */
+        MemberInviteRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Organization Id */
+            organization_id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "admin" | "member" | "viewer";
+        };
+        /** MemberInviteResponse */
+        MemberInviteResponse: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Invitation Id */
+            invitation_id: string;
+            /** User Id */
+            user_id: string;
         };
         /** MemoryCreateRequest */
         MemoryCreateRequest: {
@@ -69094,6 +69143,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organization_member_invite_organization_member_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInviteResponse"];
                 };
             };
             /** @description Validation Error */

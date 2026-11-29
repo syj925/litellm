@@ -64,18 +64,23 @@ export const teamsUserCanAssign = (
   return teams.filter((team) => isUserTeamAdminForSingleTeam(team.members_with_roles, userID ?? ""));
 };
 
-export const isOrgAdminForAnyOrg = (
+export const organizationsAdministeredBy = (
   organizations: Organization[] | null | undefined,
   userID: string | null | undefined,
-): boolean => {
+): Organization[] => {
   if (organizations == null || !userID) {
-    return false;
+    return [];
   }
-  return organizations.some((org) => {
+  return organizations.filter((org) => {
     const members: OrganizationMembership[] = org.members ?? [];
     return members.some((member) => member.user_id === userID && member.user_role === ORG_ADMIN_MEMBERSHIP_ROLE);
   });
 };
+
+export const isOrgAdminForAnyOrg = (
+  organizations: Organization[] | null | undefined,
+  userID: string | null | undefined,
+): boolean => organizationsAdministeredBy(organizations, userID).length > 0;
 
 export const formatUserRole = (userRole: string): string => {
   if (!userRole) {

@@ -29,6 +29,7 @@ import { OrgRateLimitsPanel } from "../rate_limit_tiers/OrgRateLimitsPanel";
 import { OrgSettingsForm } from "./org-settings/OrgSettingsForm";
 import { ORGANIZATION_TAB_URL_KEY, ORGANIZATION_TABS, type OrganizationTab } from "./organizationTabs";
 import { BudgetPeriodTooltip } from "@/components/shared/BudgetPeriodTooltip";
+import InviteMemberModal from "./InviteMemberModal";
 
 interface OrganizationInfoProps {
   organizationId: string;
@@ -51,6 +52,7 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
   const { data: orgData, isLoading: loading } = useOrganization(organizationId);
   const [isEditing, setIsEditing] = useState(false);
   const [isAddMemberModalVisible, setIsAddMemberModalVisible] = useState(false);
+  const [isInviteModalVisible, setIsInviteModalVisible] = useState(false);
   const [isEditMemberModalVisible, setIsEditMemberModalVisible] = useState(false);
   const [selectedEditMember, setSelectedEditMember] = useState<Member | null>(null);
   const canEditOrg = is_org_admin || is_proxy_admin;
@@ -285,7 +287,7 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
                 setIsEditMemberModalVisible(true);
               }}
               onDelete={(member) => handleMemberDelete(member)}
-              onAddMember={() => setIsAddMemberModalVisible(true)}
+              onAddMember={() => (is_proxy_admin ? setIsAddMemberModalVisible(true) : setIsInviteModalVisible(true))}
               roleColumnTitle="Organization Role"
               extraColumns={orgExtraColumns}
               emptyText="No members found"
@@ -389,6 +391,12 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
         ]}
         defaultRole="internal_user"
       />
+      <InviteMemberModal
+        open={isInviteModalVisible}
+        onClose={() => setIsInviteModalVisible(false)}
+        organizations={[orgData]}
+        onInvited={() => queryClient.invalidateQueries({ queryKey: organizationKeys.all })}
+      />
       <MemberModal
         visible={isEditMemberModalVisible}
         onCancel={() => setIsEditMemberModalVisible(false)}
@@ -400,9 +408,9 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
           showEmail: true,
           showUserId: true,
           roleOptions: [
-            { label: "Org Admin", value: "org_admin" },
-            { label: "Internal User", value: "internal_user" },
-            { label: "Internal User Viewer", value: "internal_user_viewer" },
+            { label: "Organization admin", value: "org_admin" },
+            { label: "Member", value: "internal_user" },
+            { label: "Viewer", value: "internal_user_viewer" },
           ],
         }}
       />

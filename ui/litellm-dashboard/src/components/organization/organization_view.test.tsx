@@ -3,10 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
-import { vi, test, expect, beforeEach, describe, type Mock } from "vitest";
+import { vi, test, expect, afterEach, beforeEach, describe, type Mock } from "vitest";
 import { renderWithProviders, testQueryClient } from "../../../tests/test-utils";
 import OrganizationInfoView from "./organization_view";
 import { useOrganization } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import { registerAuthTokenGetter, registerBaseUrlGetter } from "@/lib/http/runtime";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -22,6 +23,8 @@ vi.mock("../networking", () => {
     organizationMemberUpdateCall: vi.fn(),
     organizationMemberDeleteCall: vi.fn(),
     serverRootPath: "",
+    getProxyBaseUrl: () => "http://localhost:4000",
+    getUiPageUrl: (url: string) => url,
   };
 });
 
@@ -50,7 +53,8 @@ vi.mock("../team/edit_membership", () => ({
 }));
 vi.mock("../common_components/user_search_modal", () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ isVisible }: { isVisible: boolean }) =>
+    isVisible ? <div role="dialog" aria-label="Add by user" /> : null,
 }));
 vi.mock("../vector_store_management/VectorStoreSelector", () => ({
   __esModule: true,
@@ -180,6 +184,65 @@ test("keeps the members pager on its page when an admin opens a member's edit di
   await user.click(within(screen.getByRole("row", { name: /alias27/ })).getByTestId("edit-member"));
 
   expect(screen.getByText("Showing 26-30 of 30")).toBeInTheDocument();
+});
+
+describe("adding a member", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const renderMembersTab = async (isProxyAdmin: boolean) => {
+    mockUseOrganization.mockReturnValue({ data: mockOrg, isLoading: false } as unknown as ReturnType<
+      typeof useOrganization
+    >);
+    const user = userEvent.setup();
+    renderWithProviders(
+      <OrganizationInfoView
+        organizationId="org_123"
+        onClose={() => {}}
+        accessToken="test-token"
+        is_org_admin={!isProxyAdmin}
+        is_proxy_admin={isProxyAdmin}
+        userModels={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: "Members" }));
+    await user.click(screen.getByRole("button", { name: "Add Member" }));
+    return user;
+  };
+
+  test("an org admin invites a teammate into this organization by email and gets the link", async () => {
+    registerBaseUrlGetter(() => "");
+    registerAuthTokenGetter(() => null);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json({ user_id: "u-9", invitation_id: "inv-9", expires_at: "2030-01-08T00:00:00Z" }, { status: 201 }),
+      );
+    const user = await renderMembersTab(false);
+
+    expect(screen.queryByRole("dialog", { name: "Add by user" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "teammate@example.com" } });
+    await user.click(screen.getByRole("button", { name: "Send invite" }));
+
+    expect(await screen.findByRole("textbox", { name: "Invitation link" })).toHaveValue(
+      "http://localhost:4000/ui/onboarding?invitation_id=inv-9",
+    );
+    const invites = fetchSpy.mock.calls
+      .map(([request]) => request as Request)
+      .filter((request) => new URL(request.url).pathname === "/organization/member_invite");
+    expect(invites).toHaveLength(1);
+    expect(await invites[0].json()).toStrictEqual({
+      organization_id: "org_123",
+      email: "teammate@example.com",
+      role: "member",
+    });
+  });
+
+  test("a proxy admin still adds existing users instead of inviting", async () => {
+    await renderMembersTab(true);
+
+    expect(screen.getByRole("dialog", { name: "Add by user" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Invite a teammate" })).not.toBeInTheDocument();
+  });
 });
 
 test("should display team aliases when teams are available", async () => {

@@ -13,6 +13,7 @@ import {
   isUserTeamAdminForAnyTeam,
   isUserTeamAdminForSingleTeam,
   isViewOnlySessionRole,
+  organizationsAdministeredBy,
   rolesAllowedToViewWriteScopedPages,
   rolesWithWriteAccess,
   teamListScopeUserId,
@@ -207,6 +208,19 @@ describe("roles", () => {
       expect(isOrgAdminForAnyOrg([{ organization_id: "org-1" } as unknown as Organization], "user-1")).toBe(false);
       expect(isOrgAdminForAnyOrg([orgWithMembers([{ user_id: "user-1", user_role: "org_admin" }])], null)).toBe(false);
       expect(isOrgAdminForAnyOrg([orgWithMembers([{ user_id: "user-1", user_role: "org_admin" }])], "")).toBe(false);
+    });
+  });
+
+  describe("organizationsAdministeredBy", () => {
+    it("keeps only the organizations where the user holds an org_admin membership", () => {
+      const administered = { ...orgWithMembers([{ user_id: "user-1", user_role: "org_admin" }]), organization_id: "a" };
+      const organizations = [
+        { ...orgWithMembers([{ user_id: "user-1", user_role: "internal_user" }]), organization_id: "m" },
+        administered,
+        { ...orgWithMembers([{ user_id: "user-2", user_role: "org_admin" }]), organization_id: "o" },
+      ];
+      expect(organizationsAdministeredBy(organizations, "user-1")).toEqual([administered]);
+      expect(organizationsAdministeredBy(organizations, null)).toEqual([]);
     });
   });
 
