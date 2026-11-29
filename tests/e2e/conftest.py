@@ -38,6 +38,7 @@ from e2e_config import (
     SAGEMAKER_NOVA2_LITE_OPT_IN_ENV,
     SAGEMAKER_NOVA_OPT_IN_ENV,
     SECRET_MANAGER_OPT_IN_ENV,
+    SELF_SIGNUP_OPT_IN_ENV,
     WEEKLY_ANOMALY_OPT_IN_ENV,
     unique_marker,
 )
@@ -77,6 +78,7 @@ OPT_IN_MARKERS: Final = MappingProxyType(
         "secret_manager": SECRET_MANAGER_OPT_IN_ENV,
         "sagemaker_nova": SAGEMAKER_NOVA_OPT_IN_ENV,
         "sagemaker_nova2_lite": SAGEMAKER_NOVA2_LITE_OPT_IN_ENV,
+        "self_signup_stack": SELF_SIGNUP_OPT_IN_ENV,
     }
 )
 
@@ -199,6 +201,12 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "sagemaker_nova2_lite: needs a deployed SageMaker Nova 2 Lite endpoint the proxy's AWS credentials can invoke; "
         "deselected unless SAGEMAKER_NOVA2_LITE_ENDPOINT names it",
+    )
+    config.addinivalue_line(
+        "markers",
+        "self_signup_stack: needs a proxy booted from gateway/self_signup_ci_config.yml, with public self sign-up "
+        "open over HTTP, trusted_proxy_ranges covering the pytest host, and Postgres plus Redis; "
+        "deselected unless E2E_SELF_SIGNUP_STACK is set",
     )
 
 
