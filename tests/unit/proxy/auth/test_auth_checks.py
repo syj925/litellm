@@ -2427,30 +2427,55 @@ async def test_bulk_eviction_clears_the_redis_copies_before_waiting_on_a_wedged_
     assert redis.entries == {}
 
 
+_TEAM_BYOK_DEPLOYMENT: Final = "model_name_team-1_byok"
 _ORG_CEILING_ROUTER: Final = litellm.Router(
     model_list=[
-        {"model_name": name, "litellm_params": {"model": "openai/gpt-4o-mini", "api_key": "sk-fake"}}
-        for name in ("allowed-model", "other-model")
+        *(
+            {"model_name": name, "litellm_params": {"model": "openai/gpt-4o-mini", "api_key": "sk-fake"}}
+            for name in ("allowed-model", "other-model")
+        ),
+        {
+            "model_name": _TEAM_BYOK_DEPLOYMENT,
+            "litellm_params": {"model": "openai/gpt-4o-mini", "api_key": "sk-team"},
+            "model_info": {
+                "team_id": "team-1",
+                "team_public_model_name": "my-byok",
+                "access_groups": ["team-grp"],
+            },
+        },
     ]
 )
+_SIGNUP_ORG_METADATA: Final = {"account_origin": "self_signup"}
 
 
 async def _common_checks_for_org_key(
-    request_body: dict[str, object], *, org_models: list[str], token: UserAPIKeyAuth
+    request_body: dict[str, object],
+    *,
+    org_models: list[str],
+    token: UserAPIKeyAuth,
+    org_metadata: dict[str, object] | None = _SIGNUP_ORG_METADATA,
+    team_object: LiteLLM_TeamTable | None = None,
+    user_models: list[str] | None = None,
 ) -> bool:
     org: Final = LiteLLM_OrganizationTable(
-        organization_id="org-signup", budget_id="b", models=org_models, created_by="t", updated_by="t"
+        organization_id="org-signup",
+        budget_id="b",
+        models=org_models,
+        metadata=org_metadata,
+        created_by="t",
+        updated_by="t",
     )
     prisma_client: Final = MagicMock()
     prisma_client.db.litellm_organizationtable.find_unique = AsyncMock(return_value=org)
+    prisma_client.db.litellm_teammembership.find_unique = AsyncMock(return_value=None)
     with (
         patch("litellm.proxy.proxy_server.prisma_client", prisma_client),
         patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()),
     ):
         return await common_checks(
             request_body=request_body,
-            team_object=None,
-            user_object=LiteLLM_UserTable(user_id="u1", models=[]),
+            team_object=team_object,
+            user_object=LiteLLM_UserTable(user_id="u1", models=user_models or []),
             end_user_object=None,
             global_proxy_spend=None,
             general_settings={},
@@ -2495,3 +2520,70 @@ async def test_a_key_alias_for_a_model_inside_the_org_allowlist_is_allowed() -> 
     )
 
     assert await _common_checks_for_org_key({"model": "my-alias"}, org_models=["allowed-model"], token=token) is True
+
+
+@pytest.mark.asyncio
+async def test_an_org_bound_personal_key_outside_a_signup_org_keeps_its_user_model_access() -> None:
+    assert (
+        await _common_checks_for_org_key(
+            {"model": "other-model"},
+            org_models=["allowed-model"],
+            token=_TEAMLESS_ORG_KEY,
+            org_metadata=None,
+            user_models=["other-model"],
+        )
+        is True
+    )
+
+
+def _team_in_org(models: list[str]) -> LiteLLM_TeamTable:
+    return LiteLLM_TeamTable(team_id="team-1", organization_id="org-signup", models=models)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("team_models", "model", "team_model_aliases"),
+    [
+        (["allowed-model", "my-byok"], "my-byok", None),
+        (["team-grp"], "my-byok", None),
+        (["legacy-byok"], "legacy-byok", {"legacy-byok": _TEAM_BYOK_DEPLOYMENT}),
+        (["allowed-model"], "allowed-model", {"allowed-model": "allowed-model"}),
+    ],
+    ids=["team-byok-model", "team-scoped-access-group", "team-alias-to-own-deployment", "team-alias-inside-org"],
+)
+async def test_a_team_key_can_call_the_teams_own_models_and_aliases_inside_the_org(
+    team_models: list[str], model: str, team_model_aliases: dict[str, str] | None
+) -> None:
+    token: Final = UserAPIKeyAuth(
+        token="k1", user_id="u1", team_id="team-1", models=[], team_model_aliases=team_model_aliases
+    )
+
+    assert (
+        await _common_checks_for_org_key(
+            {"model": model},
+            org_models=["allowed-model"],
+            token=token,
+            org_metadata=None,
+            team_object=_team_in_org(team_models),
+        )
+        is True
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("org_metadata", [None, _SIGNUP_ORG_METADATA], ids=["any-org", "signup-org"])
+async def test_a_team_alias_cannot_dispatch_to_a_model_outside_the_org(org_metadata: dict[str, object] | None) -> None:
+    token: Final = UserAPIKeyAuth(
+        token="k1", user_id="u1", team_id="team-1", models=[], team_model_aliases={"allowed-model": "other-model"}
+    )
+
+    with pytest.raises(ProxyException) as exc_info:
+        await _common_checks_for_org_key(
+            {"model": "allowed-model"},
+            org_models=["allowed-model"],
+            token=token,
+            org_metadata=org_metadata,
+            team_object=_team_in_org(["allowed-model"]),
+        )
+
+    assert exc_info.value.code == "403"

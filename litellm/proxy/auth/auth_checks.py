@@ -144,6 +144,7 @@ from litellm.proxy.guardrails.tool_name_extraction import (
     TOOL_CAPABLE_CALL_TYPES,
     extract_request_tool_names,
 )
+from litellm.proxy.management_helpers.account_organization import account_origin_of
 from litellm.proxy.route_llm_request import route_request
 from litellm.proxy.spend_tracking.budget_reservation import get_budget_window_start
 from litellm.proxy.spend_tracking.carried_budget_state import carry_organization_budget_state
@@ -5724,6 +5725,16 @@ async def can_key_call_resolved_model(
                 valid_token=valid_token,
             )
 
+    await check_org_model_ceiling(
+        models=(model,),
+        valid_token=valid_token,
+        team_object=team_object,
+        llm_router=llm_router,
+        prisma_client=prisma_client,
+        user_api_key_cache=user_api_key_cache,
+        proxy_logging_obj=proxy_logging_obj,
+    )
+
 
 def can_org_access_model(
     model: str,
@@ -5767,14 +5778,35 @@ async def check_org_model_ceiling(
     )
     if org_object is None or not org_object.models:
         return
-    for model in models:
+    if team_object is None and account_origin_of(org_object) != "self_signup":
+        return
+    team_id: Final = team_object.team_id if team_object is not None else None
+    team_aliases: Final = team_model_aliases_for_auth_check(valid_token)
+    dispatched_models: Final = (
+        tuple(_live_team_alias_target(model, team_aliases, team_id, llm_router) for model in models)
+        if team_aliases
+        else models
+    )
+    for model in dispatched_models:
+        if _is_team_own_deployment(model, llm_router, team_id):
+            continue
         can_org_access_model(
             model=model,
             org_object=org_object,
             llm_router=llm_router,
-            team_model_aliases=valid_token.team_model_aliases,
             key_model_aliases=key_model_aliases_for_auth_check(valid_token),
         )
+
+
+def _is_team_own_deployment(model: str, llm_router: Router | None, team_id: str | None) -> bool:
+    if llm_router is None or team_id is None:
+        return False
+    if model in llm_router.team_public_model_names_of(team_id):
+        return True
+    if not model.startswith(f"model_name_{team_id}_"):
+        return False
+    deployment: Final = llm_router.registry().deployments(model, source="first_in_group")
+    return deployment is not None and deployment.model_info.team_id == team_id
 
 
 async def can_team_access_model(

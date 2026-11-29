@@ -1,14 +1,21 @@
 from typing import Final
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from litellm import Router
-from litellm.proxy._types import LiteLLM_ObjectPermissionTable, UserAPIKeyAuth
+from litellm.proxy._types import (
+    LiteLLM_ObjectPermissionTable,
+    LiteLLM_OrganizationTable,
+    LiteLLM_TeamTableCachedObj,
+    UserAPIKeyAuth,
+)
 from litellm.proxy.auth.fallback_model_access import (
     RouterFallbackAccessCheck,
     is_model_authorized_for_token,
     router_fallback_access_check,
 )
+from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
 from litellm.search import asearch
 
 
@@ -192,3 +199,43 @@ async def test_default_check_enforces_team_models_for_a_key_without_model_restri
 
     assert await router_fallback_access_check(model="open-model", request_kwargs=request_kwargs, llm_router=router)
     assert not await router_fallback_access_check(model="secret-model", request_kwargs=request_kwargs, llm_router=router)
+
+
+async def _authorized_under_org(model: str, valid_token: UserAPIKeyAuth, team: LiteLLM_TeamTableCachedObj | None) -> bool:
+    org: Final = LiteLLM_OrganizationTable(
+        organization_id="org-1",
+        budget_id="b",
+        models=["open-model"],
+        metadata={"account_origin": "self_signup"},
+        created_by="t",
+        updated_by="t",
+    )
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_organizationtable.find_unique = AsyncMock(return_value=org)
+    cache: Final = UserApiKeyCache()
+    if team is not None:
+        await cache.async_set_cache(key=f"team_id:{team.team_id}", value=team)
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma_client),
+        patch("litellm.proxy.proxy_server.user_api_key_cache", cache),
+    ):
+        return await is_model_authorized_for_token(model=model, valid_token=valid_token, llm_router=_router())
+
+
+_TEAM_IN_ORG: Final = LiteLLM_TeamTableCachedObj(team_id="team-1", organization_id="org-1", models=[])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("valid_token", "team"),
+    [
+        (UserAPIKeyAuth(api_key="hashed", models=[], org_id="org-1"), None),
+        (UserAPIKeyAuth(api_key="hashed", models=[], team_id="team-1"), _TEAM_IN_ORG),
+    ],
+    ids=["org-bound-personal-key", "team-key-in-org"],
+)
+async def test_router_fallback_targets_are_held_to_the_org_model_list(
+    valid_token: UserAPIKeyAuth, team: LiteLLM_TeamTableCachedObj | None
+) -> None:
+    assert await _authorized_under_org("open-model", valid_token, team) is True
+    assert await _authorized_under_org("secret-model", valid_token, team) is False
