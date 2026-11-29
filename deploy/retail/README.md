@@ -72,13 +72,15 @@
 
 ## 服务器部署
 
+[交接说明](handoff.md) 记录 2026-11-29 的服务器现状、已完成提交、待办运维和剩余移植清单，接手前先读
+
 服务器目录放两层，源码检出在 `<部署目录>/litellm`，运行目录在 `<部署目录>/stack`，`stack/.env` 权限 600，至少包含 `LITELLM_MASTER_KEY`、`LITELLM_SALT_KEY`、`POSTGRES_PASSWORD`、`RETAIL_REDIS_PASSWORD`，管理员登录另加 `UI_USERNAME` 与 `UI_PASSWORD`
 
-先在 `litellm/ui/litellm-dashboard` 用 Node 24 执行 `npm ci && npm run build` 生成 `out`，再在 `stack` 目录执行 `docker compose -p retail -f ../litellm/deploy/retail/compose.base.yaml -f ../litellm/deploy/retail/compose.override.yaml up -d --build`。`compose.base.yaml` 提供 PostgreSQL 16（独立数据卷 `retail_postgres_data`，不对外暴露端口）和只绑定 `127.0.0.1` 的 4000 端口，反向代理指向该端口
+先在 `litellm/ui/litellm-dashboard` 用 Node 24 执行 `npm ci && npm run build` 生成 `out`，再在 `stack` 目录执行 `docker compose --project-directory . -p retail -f ../litellm/deploy/retail/compose.base.yaml -f ../litellm/deploy/retail/compose.override.yaml up -d --build`。`--project-directory .` 不能省略，否则 Compose 以第一个文件所在的 `deploy/retail` 为项目目录，读不到 `stack/.env`，相对路径也会错位。`compose.base.yaml` 提供 PostgreSQL 16（独立数据卷 `retail_postgres_data`，不对外暴露端口）和只绑定 `127.0.0.1` 的 4000 端口，反向代理指向该端口
 
 自助注册 `POST /retail/signup` 每个来源地址每小时最多 5 次，全站每小时最多 `RETAIL_SIGNUP_GLOBAL_HOURLY_LIMIT` 次（默认 60，只接受正整数，计数在 `retail_signup_limits` 的 `global` 行）。被来源限额拒绝的请求不占用全站额度，IPv6 地址按 /64 合并计数。密码同时要满足 `general_settings.password_policy_*` 规则，并默认经 haveibeenpwned 泄露检查，检查服务不可达时放行，可用 `password_policy_check_breached_passwords: false` 关闭
 
-OpenResty 跑在 docker 宿主机上时，容器看到的对端地址是 docker 网桥网关（例如 `172.20.0.1`），若不声明可信代理，所有客户端共用一个来源地址。`config.yaml` 的 `general_settings.trusted_proxy_ranges` 已设为 `["172.16.0.0/12"]`，原生登录失败限流和自助注册限额都用它识别真实客户端：只有对端在这些网段内时才读取 `X-Forwarded-For`，并从右往左取第一个不在可信网段内的地址，客户端自带的伪造条目排在左侧，不会被采用。反向代理必须用 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` 追加真实地址。若 docker 网络不在该网段（用 `docker network inspect retail_default` 查看网关），改 `config.yaml` 这一项即可同时作用于登录和注册。`RETAIL_TRUSTED_PROXY_RANGES`（逗号分隔 CIDR）只在需要让注册使用不同网段时设置，非空时覆盖注册限额使用的范围，默认留空即沿用 `config.yaml`；任一条目无效时注册限额不信任任何转发头并记录警告
+OpenResty 跑在 docker 宿主机上时，容器看到的对端地址是 docker 网桥网关（例如 `172.20.0.1`），若不声明可信代理，所有客户端共用一个来源地址。`config.yaml` 的 `general_settings.trusted_proxy_ranges` 已设为 `["172.16.0.0/12"]`，原生登录失败限流和自助注册限额都用它识别真实客户端：只有对端在这些网段内时才读取 `X-Forwarded-For`，并从右往左取第一个不在可信网段内的地址，客户端自带的伪造条目排在左侧，不会被采用。反向代理要把真实地址写进 `X-Forwarded-For`，OpenResty 是唯一一层代理时用 `proxy_set_header X-Forwarded-For $remote_addr` 直接覆盖最稳妥，客户端自带的头会被丢弃；前面还有 CDN 等代理时改用 `$proxy_add_x_forwarded_for` 追加，并把那一层也加入可信网段。若 docker 网络不在该网段（用 `docker network inspect retail_default` 查看网关），改 `config.yaml` 这一项即可同时作用于登录和注册。`RETAIL_TRUSTED_PROXY_RANGES`（逗号分隔 CIDR）只在需要让注册使用不同网段时设置，非空时覆盖注册限额使用的范围，默认留空即沿用 `config.yaml`；任一条目无效时注册限额不信任任何转发头并记录警告
 
 `RETAIL_REGISTRATION_ENABLED` 控制公开自助注册，默认 `true`。服务器在模型和价格配置完成之前应在 `stack/.env` 设为 `false`，配置完成并验收后再改回 `true` 并重建 litellm 容器，钱包与客户门户始终开启
 
