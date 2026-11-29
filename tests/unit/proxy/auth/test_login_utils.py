@@ -1286,8 +1286,7 @@ async def test_both_credential_rejections_are_indistinguishable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_user_with_no_password_set_does_not_consume_the_budget(monkeypatch):
-    """That 401 is deterministic and guards no secret, so counting it would only let someone burn the pair."""
+async def test_a_user_with_no_password_set_is_answered_and_counted_like_a_wrong_password(monkeypatch):
     from litellm.proxy._types import ProxyException
 
     monkeypatch.setenv("UI_USERNAME", "admin")
@@ -1302,21 +1301,72 @@ async def test_a_user_with_no_password_set_does_not_consume_the_budget(monkeypat
     repo = MagicMock()
     repo.return_value.table.find_first = AsyncMock(return_value=passwordless)
 
-    with patch(  # test-quality-ok: reaches the passwordless-DB-user branch without a database
-        "litellm.proxy.auth.login_utils.UserRepository", repo
-    ):
-        for _ in range(5):
-            with pytest.raises(ProxyException) as exc:
-                await authenticate_user(
-                    username="nopass@example.com",
-                    password="x",
-                    master_key="sk-master",
-                    prisma_client=MagicMock(),
-                    throttle=throttle,
-                )
-            assert exc.value.code == "401"
+    async def _passwordless_login() -> ProxyException:
+        with (
+            patch(  # test-quality-ok: reaches the passwordless-DB-user branch without a database
+                "litellm.proxy.auth.login_utils.UserRepository", repo
+            ),
+            pytest.raises(ProxyException) as exc,
+        ):
+            await authenticate_user(
+                username="nopass@example.com",
+                password="x",
+                master_key="sk-master",
+                prisma_client=MagicMock(),
+                throttle=throttle,
+            )
+        return exc.value
 
-    assert _local_count(throttle, throttle._keys("nopass@example.com").pair_counter) == 0
+    with pytest.raises(ProxyException) as wrong_password:
+        await _db_login(_throttle(user_limit=99), "known@example.com", "wrong", correct=False)
+
+    rejections = [await _passwordless_login() for _ in range(3)]
+    assert [(r.code, r.message, r.param) for r in rejections] == [
+        ("401", wrong_password.value.message, wrong_password.value.param)
+    ] * 3
+    assert (await _passwordless_login()).code == "429"
+
+
+@pytest.mark.asyncio
+async def test_password_verification_leaves_the_event_loop_free(monkeypatch):
+    import asyncio
+    import threading
+
+    from litellm.proxy._types import ProxyException
+
+    monkeypatch.setenv("UI_USERNAME", "admin")
+    monkeypatch.setenv("UI_PASSWORD", "right")
+    loop_ran_during_check = threading.Event()
+    observed: list[bool] = []
+
+    def _slow_verify(password: str, stored: str) -> bool:
+        observed.append(loop_ran_during_check.wait(timeout=2))
+        return False
+
+    async def _other_request() -> None:
+        await asyncio.sleep(0.05)
+        loop_ran_during_check.set()
+
+    async def _login() -> None:
+        with (
+            patch(  # test-quality-ok: the user lookup is the database boundary; faked so no DB is needed
+                "litellm.proxy.auth.login_utils.UserRepository", _known_user()
+            ),
+            patch(  # test-quality-ok: stands in for the CPU-bound scrypt check so the test can observe the loop
+                "litellm.proxy.auth.login_utils.verify_password", _slow_verify
+            ),
+            pytest.raises(ProxyException),
+        ):
+            await authenticate_user(
+                username="known@example.com",
+                password="wrong",
+                master_key="sk-master",
+                prisma_client=MagicMock(),
+                throttle=_unlimited_throttle(),
+            )
+
+    await asyncio.gather(_login(), _other_request())
+    assert observed == [True]
 
 
 @pytest.mark.asyncio

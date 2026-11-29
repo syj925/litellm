@@ -5,6 +5,7 @@ This module contains the core login logic that can be reused across different
 login endpoints (e.g., /login and /v2/login).
 """
 
+import asyncio
 import os
 import secrets
 from collections.abc import Mapping
@@ -114,7 +115,7 @@ async def _rehash_password_if_needed(user_id: str, password: str, stored: str) -
     if prisma_client is not None:
         await UserRepository(prisma_client).table.update(
             where={"user_id": user_id},
-            data={"password": hash_password(password)},
+            data={"password": await asyncio.to_thread(hash_password, password)},
         )
 
 
@@ -409,15 +410,7 @@ async def _sign_in(
         user_email: Final = getattr(_user_row, "user_email", "unknown")
         _password: Final = getattr(_user_row, "password", "unknown")
 
-        if _password is None:
-            raise ProxyException(
-                message="User has no password set. Please set a password for the user via `/user/update`.",
-                type=ProxyErrorTypes.auth_error,
-                param="password",
-                code=401,
-            )
-
-        if verify_password(password, _password):
+        if _password is not None and await asyncio.to_thread(verify_password, password, _password):
             await _rehash_password_if_needed(_user_row.user_id, password, _password)
             breached_now: Final = prisma_client is not None and await screen_login_password_for_breach(
                 user_id=_user_row.user_id,
