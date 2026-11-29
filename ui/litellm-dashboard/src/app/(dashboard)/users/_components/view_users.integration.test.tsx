@@ -169,6 +169,20 @@ describe("ViewUserDashboard", () => {
     expect(screen.queryByRole("button", { name: /\+ bulk invite users/i })).not.toBeInTheDocument();
   });
 
+  it("titles the page Members for a customer, like their other pages", async () => {
+    renderDashboard({ userRole: "Internal User" });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Members" })).toBeInTheDocument();
+    expect(screen.getByText("The people in your organization and their roles")).toBeInTheDocument();
+  });
+
+  it("keeps the proxy admin page under its Users and Default User Settings tabs without a page heading", async () => {
+    renderDashboard();
+
+    expect(await screen.findByText("test@example.com")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  });
+
   it.each([403, 401])(
     "tells a member who cannot list users that they lack access instead of showing an empty list (%s)",
     async (status) => {

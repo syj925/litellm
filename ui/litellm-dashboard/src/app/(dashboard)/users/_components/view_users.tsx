@@ -35,6 +35,7 @@ import { toast } from "@/lib/toast";
 import { modelAvailableCall, userDeleteCall } from "@/components/networking";
 import { DefaultUserSettingsForm } from "./default-user-settings/DefaultUserSettingsForm";
 import { UsersTable } from "./view_users/UsersTable";
+import { PageHeader, PageHeaderDescription, PageHeaderTitle } from "@/components/shared/PageHeader";
 import UserInfoView from "./view_users/user_info_view";
 import { UserInfo } from "@/components/networking";
 import { ShieldAlert } from "lucide-react";
@@ -362,6 +363,12 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
 
   return (
     <div className="w-full overflow-hidden p-8">
+      {!isAdminRole(userRole ?? "") && (
+        <PageHeader className="mb-6">
+          <PageHeaderTitle>Members</PageHeaderTitle>
+          <PageHeaderDescription>The people in your organization and their roles</PageHeaderDescription>
+        </PageHeader>
+      )}
       <div className="mb-4 flex items-center justify-between">
         <div className="flex space-x-3">
           {userListQuery.isLoading && (
