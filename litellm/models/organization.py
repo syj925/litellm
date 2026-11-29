@@ -32,3 +32,4 @@ class LiteLLM_OrganizationTable(LiteLLMPydanticObjectBase):
     object_permission_id: str | None = None
     tier_id: str | None = None
     rate_limit_overrides: Mapping[str, TierModelLimit] | None = None
+    discount_multiplier: float = 1.0

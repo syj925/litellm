@@ -63,6 +63,7 @@ class LiteLLM_VerificationToken(LiteLLMPydanticObjectBase):
     key_rotation_at: datetime | None = None
     router_settings: dict | None = None
     budget_limits: list[dict] | None = None
+    channel_group_id: str | None = None
     model_config = ConfigDict(protected_namespaces=())
 
 

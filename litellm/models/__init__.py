@@ -9,6 +9,7 @@ from litellm.models.budget import (
     LiteLLM_BudgetTableFull,
     LiteLLM_TeamMemberTable,
 )
+from litellm.models.channel_group import LiteLLM_ChannelGroupTable
 from litellm.models.config import LiteLLM_Config
 from litellm.models.credentials import (
     CreateCredentialItem,
@@ -46,6 +47,7 @@ __all__ = [
     "LiteLLM_AutoRouterSession",
     "LiteLLM_BudgetTable",
     "LiteLLM_BudgetTableFull",
+    "LiteLLM_ChannelGroupTable",
     "LiteLLM_Config",
     "LiteLLM_EndUserTable",
     "LiteLLM_ErrorLogs",
