@@ -21,7 +21,6 @@ import traceback
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from itertools import chain
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, Optional, Protocol, TypeVar, cast
 
@@ -199,7 +198,6 @@ from litellm.repositories.verification_token_repository import (
     VerificationTokenRepository,
 )
 from litellm.router import Router
-from litellm.router_utils.channel_group_filter import deployment_access_groups
 from litellm.secret_managers.base_secret_manager import raise_if_unsafe_secret_name
 from litellm.secret_managers.main import get_secret
 from litellm.types.llms.base import LiteLLMBaseModel
@@ -1493,27 +1491,24 @@ async def _bind_caller_organization(
             )
 
 
+async def _no_channel_groups() -> bool:
+    return False
+
+
 async def _validate_key_channel_group(
     channel_group_id: str | None,
     user_api_key_dict: UserAPIKeyAuth,
     prisma_client: PrismaClient | None,
-    llm_router: Router | None,
 ) -> None:
     from litellm.proxy.proxy_server import user_api_key_cache
-
-    async def groups_in_use() -> bool:
-        listed: Final = None if llm_router is None else llm_router.registry().deployments()
-        access_groups: Final = frozenset(chain.from_iterable(deployment_access_groups(d) for d in listed or ()))
-        if not access_groups:
-            return False
-        groups: Final = await ChannelGroupRepository(prisma_client).list_all()
-        return any(group.group_id in access_groups for group in groups)
 
     verdict: Final = await key_channel_group_verdict(
         channel_group_id,
         is_proxy_admin=user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN.value,
         find_group=partial(get_channel_group_object, prisma_client=prisma_client, user_api_key_cache=user_api_key_cache),
-        groups_in_use=groups_in_use,
+        groups_exist=(
+            _no_channel_groups if prisma_client is None else ChannelGroupRepository(prisma_client).any_group_exists
+        ),
     )
     if verdict is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": verdict})
@@ -1521,12 +1516,14 @@ async def _validate_key_channel_group(
 
 async def _validate_requested_key_channel_group(
     data: UpdateKeyRequest | RegenerateKeyRequest,
+    existing_channel_group_id: str | None,
     user_api_key_dict: UserAPIKeyAuth,
     prisma_client: PrismaClient | None,
-    llm_router: Router | None,
 ) -> None:
     if "channel_group_id" in data.model_fields_set:
-        await _validate_key_channel_group(data.channel_group_id, user_api_key_dict, prisma_client, llm_router)
+        await _validate_key_channel_group(data.channel_group_id, user_api_key_dict, prisma_client)
+    elif existing_channel_group_id is None:
+        await _validate_key_channel_group(None, user_api_key_dict, prisma_client)
 
 
 async def _common_key_generation_helper(
@@ -1692,7 +1689,7 @@ async def _common_key_generation_helper(
         ),
     )
 
-    await _validate_key_channel_group(data.channel_group_id, user_api_key_dict, prisma_client, llm_router)
+    await _validate_key_channel_group(data.channel_group_id, user_api_key_dict, prisma_client)
 
     # TODO: @ishaan-jaff: Migrate all budget tracking to use LiteLLM_BudgetTable
     _budget_id = data.budget_id
@@ -3673,8 +3670,6 @@ async def _validate_update_key_data(
         existing_key_row=existing_key_row,
         user_api_key_dict=user_api_key_dict,
     )
-    await _validate_requested_key_channel_group(data, user_api_key_dict, checked_prisma_client, llm_router)
-
     if data.project_id is not None and data.project_id != existing_key_row.project_id:
         raise HTTPException(
             status_code=400, detail="Project reassignment is not supported. Use null to detach the key."
@@ -3932,6 +3927,10 @@ async def _validate_update_key_data(
         )
         if normalized_object_permission is not None:
             data.object_permission = LiteLLM_ObjectPermissionBase(**normalized_object_permission)
+
+    await _validate_requested_key_channel_group(
+        data, existing_key_row.channel_group_id, user_api_key_dict, checked_prisma_client
+    )
 
 
 @router.post("/key/update", tags=["key management"], dependencies=[Depends(user_api_key_auth)])
@@ -6232,7 +6231,7 @@ async def _execute_virtual_key_regeneration(
             await _enforce_custom_key_update_policy(hook=_custom_key_update_hook(proxy_server), data=update_request)
         # Enforce upperbound key params on regenerate (don't fill defaults)
         _enforce_upperbound_key_params(data, fill_defaults=False)
-        await _validate_requested_key_channel_group(data, user_api_key_dict, prisma_client, llm_router)
+        await _validate_requested_key_channel_group(data, key_in_db.channel_group_id, user_api_key_dict, prisma_client)
         non_default_values = await prepare_key_update_data(
             data=data, existing_key_row=key_in_db, prisma_client=prisma_client, llm_router=llm_router
         )

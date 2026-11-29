@@ -66,7 +66,7 @@ async def get_channel_group_object(
     return group
 
 
-class ChannelGroupsInUse(Protocol):
+class ChannelGroupsExist(Protocol):
     def __call__(self) -> Awaitable[bool]: ...
 
 
@@ -74,12 +74,12 @@ async def key_channel_group_verdict(
     channel_group_id: str | None,
     is_proxy_admin: bool,
     find_group: ChannelGroupLookup,
-    groups_in_use: ChannelGroupsInUse,
+    groups_exist: ChannelGroupsExist,
 ) -> str | None:
-    """Why a key can't be put in ``channel_group_id``, or None when it can. Once any deployment is in a channel group,
-    only a proxy admin may leave a key ungrouped, since an ungrouped key routes to every deployment."""
+    """Why a key can't be put in ``channel_group_id``, or None when it can. Once any channel group exists, only a proxy
+    admin may leave a key ungrouped, since an ungrouped key routes to every deployment."""
     if channel_group_id is None:
-        return None if is_proxy_admin or not await groups_in_use() else "Choose a channel group for this key"
+        return None if is_proxy_admin or not await groups_exist() else "Choose a channel group for this key"
     if await find_group(channel_group_id) is None:
         return f"Unknown channel group {channel_group_id}"
     return None

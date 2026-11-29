@@ -688,6 +688,7 @@ async def test_generate_key_personal_non_admin_denied_for_team_scoped_fields(
     mock_prisma_client = AsyncMock()
     mock_prisma_client.jsonify_object = lambda data: data  # type: ignore
     mock_prisma_client.db = MagicMock()
+    mock_prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_objectpermissiontable = MagicMock()
     mock_prisma_client.db.litellm_objectpermissiontable.create = AsyncMock(
         return_value=MagicMock(object_permission_id="should-not-create")
@@ -1388,6 +1389,12 @@ async def test_key_info_returns_object_permission(monkeypatch):
     mock_prisma_client.db.litellm_objectpermissiontable.find_unique.assert_called_once_with(
         where={"object_permission_id": test_object_permission_id}
     )
+
+
+def _prisma_without_channel_groups() -> MagicMock:
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
+    return prisma_client
 
 
 def _stored_key_with_lifetime_spend(token: str, spend: float, total_spend: float) -> LiteLLM_VerificationToken:
@@ -4582,7 +4589,7 @@ async def test_generate_key_team_member_inherits_org_skips_membership_check():
     )
 
     with (
-        patch("litellm.proxy.proxy_server.prisma_client", MagicMock()),
+        patch("litellm.proxy.proxy_server.prisma_client", _prisma_without_channel_groups()),
         patch("litellm.proxy.proxy_server.llm_router", None),
         patch("litellm.proxy.proxy_server.premium_user", True),
         patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
@@ -4664,7 +4671,7 @@ async def test_generate_key_foreign_org_without_team_still_enforces_membership()
     )
 
     with (
-        patch("litellm.proxy.proxy_server.prisma_client", MagicMock()),
+        patch("litellm.proxy.proxy_server.prisma_client", _prisma_without_channel_groups()),
         patch("litellm.proxy.proxy_server.llm_router", None),
         patch("litellm.proxy.proxy_server.premium_user", True),
         patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
@@ -4734,7 +4741,7 @@ async def test_generate_key_foreign_org_with_mismatched_team_still_enforces_memb
     )
 
     with (
-        patch("litellm.proxy.proxy_server.prisma_client", MagicMock()),
+        patch("litellm.proxy.proxy_server.prisma_client", _prisma_without_channel_groups()),
         patch("litellm.proxy.proxy_server.llm_router", None),
         patch("litellm.proxy.proxy_server.premium_user", True),
         patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
@@ -9999,6 +10006,7 @@ async def test_default_key_generate_params_object_permission_not_rejected_for_no
     )
     mock_prisma_client.insert_data = mock_insert_data
     mock_prisma_client.db = MagicMock()
+    mock_prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken = MagicMock()
     mock_prisma_client.db.litellm_verificationtoken.find_unique = AsyncMock(
@@ -13049,6 +13057,7 @@ def _make_regenerate_mock_prisma():
             return iter(self._data.items())
 
     mock_prisma_client = AsyncMock()
+    mock_prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken.update = AsyncMock(
         return_value=DictLikeResult(
             {
@@ -19632,6 +19641,7 @@ def _wire_key_generation_prisma(monkeypatch):
     mock_prisma_client = AsyncMock()
     mock_prisma_client.insert_data = AsyncMock(return_value=created_key)
     mock_prisma_client.db = MagicMock()
+    mock_prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken = MagicMock()
     mock_prisma_client.db.litellm_verificationtoken.find_unique = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken.find_many = AsyncMock(return_value=[])
@@ -21216,6 +21226,7 @@ def _make_generate_mock_prisma() -> AsyncMock:
         return_value=MagicMock(token="hashed_token_123", litellm_budget_table=None, object_permission=None)
     )
     mock_prisma_client.db = MagicMock()
+    mock_prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken = MagicMock()
     mock_prisma_client.db.litellm_verificationtoken.find_unique = AsyncMock(return_value=None)
     mock_prisma_client.db.litellm_verificationtoken.find_many = AsyncMock(return_value=[])
@@ -22717,7 +22728,7 @@ class TestTeamAdminMemberKeyBudgetUpdate:
             user_api_key_dict=self._caller(),
             llm_router=None,
             premium_user=True,
-            prisma_client=AsyncMock(),
+            prisma_client=_prisma_without_channel_groups(),
             user_api_key_cache=MagicMock(),
         )
         admin_check.assert_called_once()
@@ -22910,6 +22921,7 @@ async def _team_admin_generates_member_key(
     editable_fields: tuple[str, ...] = ("create_member_keys",),
 ) -> GenerateKeyResponse:
     prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     prisma_client.writer_db.litellm_usertable.find_unique = find_owner
     prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=None)
     with (
@@ -23521,6 +23533,7 @@ async def _generate_key_as(
     general_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> Mapping[str, object]:
     prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=caller)
     generate_key: Final = AsyncMock(return_value={"key": "sk-new", "user_id": "alice"})
     with (
@@ -23722,6 +23735,7 @@ def _prisma_with_channel_groups(*group_ids: str) -> MagicMock:
         side_effect=lambda where: rows.get(where["group_id"])
     )
     prisma_client.db.litellm_channelgrouptable.find_many = AsyncMock(return_value=list(rows.values()))
+    prisma_client.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=next(iter(rows.values()), None))
     return prisma_client
 
 
@@ -23729,10 +23743,11 @@ async def _generate_key_in_group(
     channel_group_id: str | None,
     role: LitellmUserRoles,
     llm_router: litellm.Router | None,
+    existing_groups: tuple[str, ...] = ("aws-bedrock",),
 ) -> Mapping[str, object]:
     generate_key: Final = AsyncMock(return_value={"key": "sk-new", "user_id": "alice"})
     with (
-        patch("litellm.proxy.proxy_server.prisma_client", _prisma_with_channel_groups("aws-bedrock")),
+        patch("litellm.proxy.proxy_server.prisma_client", _prisma_with_channel_groups(*existing_groups)),
         patch("litellm.proxy.proxy_server.llm_router", llm_router),
         patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()),
         patch("litellm.proxy.proxy_server.premium_user", False),
@@ -23792,14 +23807,25 @@ async def test_a_proxy_admin_may_create_an_ungrouped_key() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_customer_key_needs_no_channel_group_while_no_deployment_is_in_one() -> None:
-    saved: Final = await _generate_key_in_group(None, LitellmUserRoles.INTERNAL_USER, None)
+async def test_a_customer_key_without_a_channel_group_is_refused_even_before_any_deployment_is_in_one() -> None:
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_in_group(None, LitellmUserRoles.INTERNAL_USER, None)
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": "Choose a channel group for this key"}
+
+
+@pytest.mark.asyncio
+async def test_a_customer_key_needs_no_channel_group_while_no_channel_group_exists() -> None:
+    saved: Final = await _generate_key_in_group(None, LitellmUserRoles.INTERNAL_USER, None, existing_groups=())
 
     assert saved.get("channel_group_id") is None
 
 
-def _stored_key(channel_group_id: str) -> LiteLLM_VerificationToken:
-    return LiteLLM_VerificationToken(token="hashed-key", user_id="alice", channel_group_id=channel_group_id)
+def _stored_key(channel_group_id: str | None) -> LiteLLM_VerificationToken:
+    return LiteLLM_VerificationToken(
+        token="hashed-key", user_id="alice", created_by="alice", channel_group_id=channel_group_id
+    )
 
 
 @pytest.mark.asyncio
@@ -23812,7 +23838,6 @@ async def test_a_key_update_moves_the_key_to_another_channel_group() -> None:
             update.channel_group_id,
             UserAPIKeyAuth(user_id="alice", user_role=LitellmUserRoles.INTERNAL_USER),
             _prisma_with_channel_groups("aws-bedrock", "claude-official"),
-            _router_with_a_grouped_deployment(),
         )
     written: Final = await prepare_key_update_data(data=update, existing_key_row=_stored_key("aws-bedrock"))
 
@@ -23842,3 +23867,27 @@ async def test_a_customer_cannot_move_a_key_out_of_every_channel_group_or_into_a
 
     assert exc.value.status_code == 400
     assert exc.value.detail == {"error": error}
+
+
+async def _update_key_alias(existing_channel_group_id: str | None, role: LitellmUserRoles) -> None:
+    with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
+        await _validate_update_key_data(
+            data=UpdateKeyRequest(key="hashed-key", key_alias="renamed"),
+            existing_key_row=_stored_key(existing_channel_group_id),
+            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role),
+            llm_router=None,
+            premium_user=False,
+            prisma_client=_prisma_with_channel_groups("aws-bedrock"),
+            user_api_key_cache=UserApiKeyCache(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_customer_must_pick_a_channel_group_to_update_an_ungrouped_key() -> None:
+    with pytest.raises(HTTPException) as exc:
+        await _update_key_alias(None, LitellmUserRoles.INTERNAL_USER)
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": "Choose a channel group for this key"}
+    await _update_key_alias("aws-bedrock", LitellmUserRoles.INTERNAL_USER)
+    await _update_key_alias(None, LitellmUserRoles.PROXY_ADMIN)

@@ -158,6 +158,9 @@ class ChannelGroupRepository(BaseRepository[LiteLLM_ChannelGroupTable]):
     async def key_count(self, group_id: str) -> int:
         return await self._keys.table.count(where={"channel_group_id": group_id})
 
+    async def any_group_exists(self) -> bool:
+        return await self.table.find_first() is not None
+
     async def seed_builtins(self, actor: str) -> None:
         _ = await self.table.create_many(
             data=[

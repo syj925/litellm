@@ -242,6 +242,7 @@ async def _update(
     prisma.db.litellm_verificationtoken.find_unique = AsyncMock(return_value=existing)
     prisma.db.litellm_teamtable.find_unique = AsyncMock(return_value=team)
     prisma.writer_db.litellm_teamtable.find_unique = AsyncMock(return_value=team)
+    prisma.db.litellm_channelgrouptable.find_first = AsyncMock(return_value=None)
     await _validate_update_key_data(
         data=data,
         existing_key_row=existing,
