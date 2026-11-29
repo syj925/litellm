@@ -2541,6 +2541,9 @@ def _raw_cost_map_entry(key: str) -> Mapping[str, object] | None:
     return raw_entry if isinstance(raw_entry, Mapping) else None
 
 
+raw_cost_map_entry: Final = _raw_cost_map_entry
+
+
 def pricing_entry_for_cost_calc(
     model: str | None,
     completion_response: object | None,

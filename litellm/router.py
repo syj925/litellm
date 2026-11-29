@@ -247,6 +247,11 @@ from litellm.router_utils.add_retry_fallback_headers import (
     replace_complexity_router_headers,
     response_total_token_count,
 )
+from litellm.router_utils.channel_group_filter import (
+    get_request_channel_group,
+    pool_in_channel_group,
+    single_in_channel_group,
+)
 from litellm.router_utils.client_initalization_utils import InitalizeCachedClient, MaxParallelRequestsLimit
 from litellm.router_utils.clientside_credential_handler import (
     get_dynamic_litellm_params,
@@ -353,6 +358,7 @@ from litellm.router_utils.kubernetes_pod_discovery import (
     resolve_pods_after,
     resolve_pods_after_bound,
 )
+from litellm.router_utils.official_list_price import list_priced_model_info
 from litellm.router_utils.pre_call_checks.continuation_prefill_check import (
     MID_STREAM_CONTINUATION_MARKER,
     RESPONSES_CONTINUATION_KWARG,
@@ -673,6 +679,7 @@ _NO_DEFAULT_PARAMS: Final[Mapping[str, object]] = MappingProxyType({})
 _SESSION_ADAPTER: Final = TypeAdapter(Mapping[str, object])
 _MODEL_INFO_ADAPTER: Final = TypeAdapter(Mapping[str, object])
 _LITELLM_PARAMS_ADAPTER: Final = TypeAdapter(Mapping[str, object])
+_UNTYPED: Final = TypeAdapter(object)
 _SILENT_MODEL_ADAPTER: Final = TypeAdapter(str | list[str])
 _RESOLVED_RETRY_POLICY_ADAPTER: Final = TypeAdapter(RetryPolicy | None)
 _ROUTING_KWARGS_ADAPTER: Final[TypeAdapter[Mapping[str, object] | None]] = TypeAdapter(Mapping[str, object] | None)
@@ -5183,7 +5190,12 @@ class Router(DeprecatedRouterMembers):
         kwargs.setdefault(metadata_variable_name, {}).update(
             {
                 "deployment": deployment_litellm_model_name,
-                "model_info": model_info,
+                "model_info": list_priced_model_info(
+                    _UNTYPED.validate_python(model_info),
+                    _UNTYPED.validate_python(deployment),
+                    deployment_context,
+                    get_request_channel_group(request_context),
+                ),
                 "api_base": deployment_api_base,
                 "deployment_model_name": deployment_model_name,
                 KUBERNETES_POD_ROUTING_KEY: routing,
@@ -15127,15 +15139,20 @@ class Router(DeprecatedRouterMembers):
         """
 
         request_team_id: Final = get_request_team_id(request_kwargs)
+        group_id: Final = get_request_channel_group(request_kwargs)
         # check if aliases set on litellm model alias map
         if specific_deployment is True:
-            return model, self._drop_strategy_markers(
+            return model, pool_in_channel_group(
                 model,
-                self._filter_reserved_deployments(
-                    model=model,
-                    healthy_deployments=self._get_deployment_by_litellm_model(model=model),
-                    request_team_id=request_team_id,
+                self._drop_strategy_markers(
+                    model,
+                    self._filter_reserved_deployments(
+                        model=model,
+                        healthy_deployments=self._get_deployment_by_litellm_model(model=model),
+                        request_team_id=request_team_id,
+                    ),
                 ),
+                group_id,
             )
         elif model not in self._core_model_names and self._core_has_model_id(model):
             deployment: Final = self._core_get_deployment(model_id=model)
@@ -15143,15 +15160,19 @@ class Router(DeprecatedRouterMembers):
                 deployment_model: Final = deployment.litellm_params.model
                 return deployment_model, cast(  # cast-ok: contract requires a plain dict for a single deployment
                     dict,
-                    self._filter_reserved_deployments(
-                        model=deployment_model,
-                        healthy_deployments=(
-                            cast(  # cast-ok: model_dump of a router deployment
-                                DeploymentTypedDict, deployment.model_dump(exclude_none=True)
+                    single_in_channel_group(
+                        deployment_model,
+                        self._filter_reserved_deployments(
+                            model=deployment_model,
+                            healthy_deployments=(
+                                cast(  # cast-ok: model_dump of a router deployment
+                                    DeploymentTypedDict, deployment.model_dump(exclude_none=True)
+                                ),
                             ),
-                        ),
-                        request_team_id=request_team_id,
-                    )[0],
+                            request_team_id=request_team_id,
+                        )[0],
+                        group_id,
+                    ),
                 )
             raise ValueError(
                 f"LiteLLM Router: Trying to call specific deployment, but Model ID :{model} does not exist in Model ID map"
@@ -15172,23 +15193,31 @@ class Router(DeprecatedRouterMembers):
                 if not isinstance(early[1], list):
                     return early[0], cast(  # cast-ok: contract requires a plain dict for a single deployment
                         dict,
+                        single_in_channel_group(
+                            early[0],
+                            self._filter_reserved_deployments(
+                                model=early[0],
+                                healthy_deployments=(
+                                    cast(  # cast-ok: early resolve returns a router deployment
+                                        DeploymentTypedDict, early[1]
+                                    ),
+                                ),
+                                request_team_id=request_team_id,
+                            )[0],
+                            group_id,
+                        ),
+                    )
+                return early[0], pool_in_channel_group(
+                    early[0],
+                    self._drop_strategy_markers(
+                        early[0],
                         self._filter_reserved_deployments(
                             model=early[0],
-                            healthy_deployments=(
-                                cast(  # cast-ok: early resolve returns a router deployment
-                                    DeploymentTypedDict, early[1]
-                                ),
-                            ),
+                            healthy_deployments=early[1],
                             request_team_id=request_team_id,
-                        )[0],
-                    )
-                return early[0], self._drop_strategy_markers(
-                    early[0],
-                    self._filter_reserved_deployments(
-                        model=early[0],
-                        healthy_deployments=early[1],
-                        request_team_id=request_team_id,
+                        ),
                     ),
+                    group_id,
                 )
 
         ## get healthy deployments
@@ -15278,7 +15307,7 @@ class Router(DeprecatedRouterMembers):
                 model
             ]  # update the model to the actual value if an alias has been passed in
 
-        return model, self._drop_strategy_markers(model, healthy_deployments)
+        return model, pool_in_channel_group(model, self._drop_strategy_markers(model, healthy_deployments), group_id)
 
     def _drop_strategy_markers(
         self, model: str, deployments: Sequence[DeploymentTypedDict]
