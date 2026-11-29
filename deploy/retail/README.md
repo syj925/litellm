@@ -70,6 +70,12 @@
 
 [实施任务清单](enterprise-replacement-backlog.json) 保存稳定任务 ID、依赖、实现、验收证据及部署状态。未实施的后续批次继续保留待办，不因首批上线而标为完成
 
+## 服务器部署
+
+服务器目录放两层，源码检出在 `<部署目录>/litellm`，运行目录在 `<部署目录>/stack`，`stack/.env` 权限 600，至少包含 `LITELLM_MASTER_KEY`、`LITELLM_SALT_KEY`、`POSTGRES_PASSWORD`、`RETAIL_REDIS_PASSWORD`，管理员登录另加 `UI_USERNAME` 与 `UI_PASSWORD`
+
+先在 `litellm/ui/litellm-dashboard` 用 Node 24 执行 `npm ci && npm run build` 生成 `out`，再在 `stack` 目录执行 `docker compose -p retail -f ../litellm/deploy/retail/compose.base.yaml -f ../litellm/deploy/retail/compose.override.yaml up -d --build`。`compose.base.yaml` 提供 PostgreSQL 16（独立数据卷 `retail_postgres_data`，不对外暴露端口）和只绑定 `127.0.0.1` 的 4000 端口，反向代理指向该端口
+
 ## 接入与权限
 
 - [访问控制与脱敏](access-control.md)
