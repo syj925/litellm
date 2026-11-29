@@ -4,6 +4,7 @@ import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
 import { AuthCard } from "@/app/login/AuthCard";
 import LoadingScreen from "@/components/common_components/LoadingScreen";
 import { getUiPageUrl, type UiPasswordPolicy } from "@/components/networking";
+import { describePasswordPolicy } from "@/utils/passwordPolicy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { FormField } from "@/components/shared/form/FormField";
 import { PasswordInput } from "@/components/shared/PasswordInput";
@@ -45,27 +46,6 @@ const signUp = async ({ email, password }: SignupFormValues): Promise<SignupResp
 };
 
 const signInHref = () => uiHref("login/");
-
-const listInProse = (items: string[]) =>
-  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-
-const letterCaseRequirement = ({ require_uppercase, require_lowercase }: UiPasswordPolicy) => {
-  if (require_uppercase && require_lowercase) return ["upper and lower case letters"];
-  if (require_uppercase) return ["an uppercase letter"];
-  if (require_lowercase) return ["a lowercase letter"];
-  return [];
-};
-
-const describePasswordPolicy = (policy: UiPasswordPolicy | null | undefined) => {
-  if (!policy) return "Must meet the password policy set by your administrator";
-  const requirements = [
-    ...letterCaseRequirement(policy),
-    ...(policy.require_numbers ? ["a number"] : []),
-    ...(policy.require_special_characters ? ["a symbol"] : []),
-  ];
-  const length = `At least ${policy.min_length} characters`;
-  return requirements.length === 0 ? length : `${length}, with ${listInProse(requirements)}`;
-};
 
 function SignInLink() {
   return (

@@ -23,6 +23,11 @@ vi.mock("@/app/(dashboard)/hooks/onboarding/useOnboarding", () => ({
   useClaimOnboardingToken: () => ({ mutate: mockClaimToken, isPending: false }),
 }));
 
+const mockUseUIConfig = vi.fn(() => ({ data: undefined as { password_policy?: { min_length: number } } | undefined }));
+vi.mock("@/app/(dashboard)/hooks/uiConfig/useUIConfig", () => ({
+  useUIConfig: () => mockUseUIConfig(),
+}));
+
 vi.mock("@/components/networking", () => ({
   getProxyBaseUrl: vi.fn(() => ""),
   getUiPageUrl: (url: string) => url,
@@ -41,14 +46,21 @@ vi.mock("./OnboardingFormBody", () => ({
     variant,
     userEmail,
     claimError,
+    passwordPolicy,
     onSubmit,
   }: {
     variant: string;
     userEmail: string;
     claimError: string | null;
+    passwordPolicy?: { min_length: number } | null;
     onSubmit: (formValues: { password: string }) => void;
   }) => (
-    <div data-testid="form-body" data-variant={variant} data-email={userEmail}>
+    <div
+      data-testid="form-body"
+      data-variant={variant}
+      data-email={userEmail}
+      data-min-length={passwordPolicy?.min_length ?? ""}
+    >
       Form Body
       <button type="button" onClick={() => onSubmit({ password: "NewP@ssw0rd" })}>
         Submit
@@ -101,6 +113,19 @@ describe("OnboardingForm", () => {
 
     expect(screen.getByTestId("form-body")).toBeInTheDocument();
     expect(screen.getByTestId("form-body")).toHaveAttribute("data-email", "alice@example.com");
+  });
+
+  it("passes the password policy from ui-config to the form body", () => {
+    mockUseOnboardingCredentials.mockReturnValue({
+      data: { token: "fake-jwt-token" },
+      isLoading: false,
+      isError: false,
+    });
+    mockUseUIConfig.mockReturnValue({ data: { password_policy: { min_length: 14 } } });
+
+    render(<OnboardingForm variant="signup" />);
+
+    expect(screen.getByTestId("form-body")).toHaveAttribute("data-min-length", "14");
   });
 
   it("should pass variant prop to OnboardingFormBody", () => {

@@ -3,6 +3,7 @@ import React from "react";
 import { useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import { useOnboardingCredentials, useClaimOnboardingToken } from "@/app/(dashboard)/hooks/onboarding/useOnboarding";
+import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
 import { getProxyBaseUrl, getUiPageUrl } from "@/components/networking";
 import { clearTokenCookies, storeLoginToken } from "@/utils/cookieUtils";
 import { OnboardingLoadingView } from "./OnboardingLoadingView";
@@ -25,6 +26,7 @@ export function OnboardingForm({ variant }: OnboardingFormProps) {
   } = useOnboardingCredentials(inviteId);
 
   const { mutate: claimToken, isPending } = useClaimOnboardingToken();
+  const { data: uiConfig } = useUIConfig();
 
   const decoded = credentialsData?.token ? (jwtDecode(credentialsData.token) as { [key: string]: any }) : null;
   const userEmail: string = decoded?.user_email ?? "";
@@ -71,6 +73,7 @@ export function OnboardingForm({ variant }: OnboardingFormProps) {
       userEmail={userEmail}
       isPending={isPending}
       claimError={claimError}
+      passwordPolicy={uiConfig?.password_policy}
       onSubmit={handleSubmit}
     />
   );

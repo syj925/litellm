@@ -27,14 +27,31 @@ describe("OnboardingFormBody", () => {
     expect(screen.getByRole("heading", { name: "Reset Password" })).toBeInTheDocument();
   });
 
-  it("should show SSO alert for signup variant", () => {
-    render(<OnboardingFormBody {...defaultProps} />);
-    expect(screen.getByText("SSO")).toBeInTheDocument();
-  });
+  it.each(["signup", "reset_password"] as const)(
+    "speaks to the invitee without operator wording or an enterprise upsell (%s)",
+    (variant) => {
+      render(<OnboardingFormBody {...defaultProps} variant={variant} />);
+      expect(screen.queryByText(/Admin UI|Enterprise|Free Trial/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    },
+  );
 
-  it("should hide SSO alert for reset_password variant", () => {
-    render(<OnboardingFormBody {...defaultProps} variant="reset_password" />);
-    expect(screen.queryByText("SSO")).not.toBeInTheDocument();
+  it("describes the password policy under the password field when one is configured", () => {
+    render(
+      <OnboardingFormBody
+        {...defaultProps}
+        passwordPolicy={{
+          min_length: 12,
+          require_uppercase: true,
+          require_lowercase: true,
+          require_numbers: true,
+          require_special_characters: false,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("At least 12 characters, with upper and lower case letters and a number"),
+    ).toBeInTheDocument();
   });
 
   it("should pre-fill the email field with userEmail", async () => {
