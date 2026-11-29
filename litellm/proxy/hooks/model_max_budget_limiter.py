@@ -30,6 +30,7 @@ from litellm.proxy.hooks.model_budget_shared_windows import (
     SharedWindow,
     SharedWindows,
 )
+from litellm.proxy.spend_tracking.billing_multiplier import billed_cost, multiplier_from_metadata
 from litellm.router_strategy.budget_limiter import RouterBudgetLimiting, budget_window_seconds
 from litellm.types.llms.openai import AllMessageValues
 from litellm.types.utils import BudgetConfig, LlmProviders, StandardLoggingPayload
@@ -1134,7 +1135,10 @@ class _PROXY_VirtualKeyModelMaxBudgetLimiter(RouterBudgetLimiting):
         if model is None:
             return
 
-        response_cost: Final[float] = standard_logging_payload.get("response_cost", 0)
+        multiplier: Final = multiplier_from_metadata(
+            _metadata  # pyright: ignore[reportUnknownArgumentType]  # callback metadata is partially untyped
+        )
+        response_cost: Final = billed_cost(standard_logging_payload.get("response_cost", 0), multiplier)
         key_model_max_budget: Final = _metadata.get("user_api_key_model_max_budget")
         team_member_user_id: Final = _metadata_string_value(
             payload_metadata,  # pyright: ignore[reportUnknownArgumentType]  # callback metadata is partially untyped

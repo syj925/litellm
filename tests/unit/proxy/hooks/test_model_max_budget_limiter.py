@@ -122,6 +122,20 @@ def _local_spend(limiter: PROXY_VirtualKeyModelMaxBudgetLimiter, spend_key: str)
 
 
 @pytest.mark.asyncio
+async def test_a_per_model_budget_is_charged_the_billed_cost_not_the_list_cost():
+    limiter: Final = PROXY_VirtualKeyModelMaxBudgetLimiter(dual_cache=DualCache())
+    event: Final = _event("acompletion", CHAT_COST)
+    litellm_params: Final = event["litellm_params"]
+    assert isinstance(litellm_params, dict)
+    billed_metadata: Final = {**litellm_params["metadata"], "user_api_key_billing_multiplier": 1.2}
+
+    await _log_success(limiter, {**event, "litellm_params": {"metadata": billed_metadata}})
+
+    assert await _spend(limiter, KEY_SPEND_KEY) == pytest.approx(CHAT_COST * 1.2)
+    assert await _spend(limiter, USER_SPEND_KEY) == pytest.approx(CHAT_COST * 1.2)
+
+
+@pytest.mark.asyncio
 async def test_team_member_budget_is_charged_and_enforced_after_success():
     budget: Final = {MODEL_GROUP: {"max_budget": 0.0005, "budget_duration": "1d"}}
     limiter: Final = PROXY_VirtualKeyModelMaxBudgetLimiter(dual_cache=DualCache())

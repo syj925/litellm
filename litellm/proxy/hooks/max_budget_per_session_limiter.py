@@ -29,6 +29,7 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.common_utils.proxy_rate_limit_error import ProxyRateLimitError
 from litellm.proxy.hooks.rate_limiter_utils import resolve_llm_provider_for_rate_limit
+from litellm.proxy.spend_tracking.billing_multiplier import billed_cost, multiplier_from_metadata
 
 if TYPE_CHECKING:
     from litellm.proxy.utils import InternalUsageCache as _InternalUsageCache
@@ -168,7 +169,7 @@ class _PROXY_MaxBudgetPerSessionHandler(CustomLogger):
             if max_budget is None:
                 return
 
-            response_cost: Final = kwargs.get("response_cost") or 0.0
+            response_cost: Final = billed_cost(kwargs.get("response_cost") or 0.0, multiplier_from_metadata(metadata))
             if response_cost <= 0:
                 return
 

@@ -146,6 +146,31 @@ async def test_budget_per_session_independent_sessions():
 
 
 @pytest.mark.asyncio
+async def test_a_session_budget_is_charged_the_billed_cost_not_the_list_cost():
+    local_cache = DualCache()
+    handler = PROXY_MaxBudgetPerSessionHandler(internal_usage_cache=InternalUsageCache(local_cache))
+    metadata = {"session_id": "session-billed", "agent_id": "agent-budget-123", "user_api_key_billing_multiplier": 1.2}
+
+    with patch("litellm.proxy.agent_endpoints.agent_registry.global_agent_registry") as mock_registry:
+        mock_registry.get_agent_by_id.return_value = _make_mock_agent(max_budget_per_session=1.0)
+        await handler.async_log_success_event(
+            {"litellm_params": {"metadata": metadata}, "response_cost": 0.9},
+            response_obj=None,
+            start_time=None,
+            end_time=None,
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await handler.async_pre_call_hook(
+                user_api_key_dict=UserAPIKeyAuth(api_key="sk-test-key-budget", agent_id="agent-budget-123"),
+                cache=local_cache,
+                data={"metadata": {"session_id": "session-billed"}},
+                call_type="",
+            )
+    assert exc_info.value.status_code == 429
+
+
+@pytest.mark.asyncio
 async def test_no_agent_id_passes():
     """
     When no agent_id is set on the key, all requests pass through.
