@@ -6,7 +6,7 @@ test("user can log in", async ({ page }) => {
   await page.goto("/ui/login");
   await page.getByPlaceholder("Enter your email").fill(users[Role.ProxyAdmin].email);
   await page.getByPlaceholder("Enter your password").fill(users[Role.ProxyAdmin].password);
-  const loginButton = page.getByRole("button", { name: "Login", exact: true });
+  const loginButton = page.getByRole("button", { name: "Sign in", exact: true });
   await expect(loginButton).toBeEnabled();
   await loginButton.click();
   // Scope to the sidebar; the top-bar breadcrumb also shows "Virtual Keys".

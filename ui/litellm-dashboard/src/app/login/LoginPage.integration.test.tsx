@@ -94,14 +94,14 @@ describe("LoginPage submit payload", () => {
     Object.defineProperty(window, "location", { value: originalLocation, writable: true });
   });
 
-  it("sends exactly {username, password, useV3:false} when the Login button is clicked", async () => {
+  it("sends exactly {username, password, useV3:false} when the Sign in button is clicked", async () => {
     const user = userEvent.setup();
     renderLoginPage();
-    await screen.findByRole("heading", { name: "Login" });
+    await screen.findByRole("heading", { name: "Sign in" });
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
-    await user.click(screen.getByRole("button", { name: "Login" }));
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
     expect(mockMutate.mock.calls[0][0]).toStrictEqual({ username: "admin", password: "sk-9876", useV3: false });
@@ -111,7 +111,7 @@ describe("LoginPage submit payload", () => {
   it("submits on Enter from the password field", async () => {
     const user = userEvent.setup();
     renderLoginPage();
-    await screen.findByRole("heading", { name: "Login" });
+    await screen.findByRole("heading", { name: "Sign in" });
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     await user.type(screen.getByLabelText("Password"), "sk-9876{Enter}");
@@ -123,9 +123,9 @@ describe("LoginPage submit payload", () => {
   it("blocks submit and shows both required messages when the fields are empty", async () => {
     const user = userEvent.setup();
     renderLoginPage();
-    await screen.findByRole("heading", { name: "Login" });
+    await screen.findByRole("heading", { name: "Sign in" });
 
-    await user.click(screen.getByRole("button", { name: "Login" }));
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByText("Please enter your email")).toBeInTheDocument();
     expect(screen.getByText("Please enter your password")).toBeInTheDocument();
@@ -150,13 +150,13 @@ describe("LoginPage submit payload", () => {
     });
 
     renderLoginPage();
-    await screen.findByRole("heading", { name: "Login" });
+    await screen.findByRole("heading", { name: "Sign in" });
 
     await user.click(screen.getAllByRole("combobox")[0]);
     await user.click(await screen.findByText("Worker B"));
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
-    await user.click(screen.getByRole("button", { name: "Login" }));
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
     expect(mockMutate.mock.calls[0][0]).toStrictEqual({ username: "admin", password: "sk-9876", useV3: true });
@@ -179,11 +179,11 @@ describe("LoginPage submit payload", () => {
     });
 
     renderLoginPage();
-    await screen.findByRole("heading", { name: "Login" });
+    await screen.findByRole("heading", { name: "Sign in" });
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sk-9876" } });
-    await user.click(screen.getByRole("button", { name: "Login" }));
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
     expect(mockMutate.mock.calls[0][0]).toStrictEqual({ username: "admin", password: "sk-9876", useV3: true });

@@ -51,6 +51,6 @@ test.describe("Logout", () => {
     // The cookie is now gone — visiting a protected page must redirect to /ui/login.
     await page.goto("/ui?page=llm-playground", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/ui\/login/);
-    await expect(page.getByRole("heading", { name: "Login" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 10_000 });
   });
 });

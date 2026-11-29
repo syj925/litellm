@@ -229,7 +229,7 @@ function LoginPageContent() {
   return (
     <AuthCard>
       <div className="text-center">
-        <h3 className="text-2xl font-semibold text-foreground">Login</h3>
+        <h3 className="text-2xl font-semibold text-foreground">Sign in</h3>
         <p className="text-sm text-muted-foreground">Sign in to your account.</p>
       </div>
 
@@ -313,7 +313,7 @@ function LoginPageContent() {
 
           <Button type="submit" size="lg" disabled={isLoginLoading} className="w-full">
             {isLoginLoading && <UiLoadingSpinner className="size-4" role="img" aria-label="loading" />}
-            {isLoginLoading ? "Logging in..." : "Login"}
+            {isLoginLoading ? "Signing in..." : "Sign in"}
           </Button>
 
           {uiConfig?.sso_configured && (

@@ -127,7 +127,7 @@ test("the Tool Policies page names the user behind the key that discovered a too
     await page.goto("/ui/login");
     await page.getByPlaceholder("Enter your email").fill("admin");
     await page.getByPlaceholder("Enter your password").fill(master);
-    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(
       (url) =>
         url.pathname.startsWith("/ui") && !url.pathname.includes("login"),

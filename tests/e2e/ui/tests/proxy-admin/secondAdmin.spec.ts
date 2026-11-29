@@ -52,7 +52,7 @@ test.describe("Second proxy admin", () => {
       await page.goto("/ui/login");
       await page.getByPlaceholder("Enter your email").fill(email);
       await page.getByPlaceholder("Enter your password").fill(password);
-      await page.getByRole("button", { name: "Login", exact: true }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expectUnrestrictedDashboard(page);
       await dismissFeedbackPopup(page);
 

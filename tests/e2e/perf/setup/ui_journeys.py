@@ -183,7 +183,7 @@ def _login(page: Page, dashboard: Dashboard) -> None:
     _ = page.goto("/ui/login")
     page.get_by_placeholder("Enter your email").fill(dashboard.username)
     page.get_by_placeholder("Enter your password").fill(dashboard.password)
-    page.get_by_role("button", name="Login", exact=True).click()
+    page.get_by_role("button", name="Sign in", exact=True).click()
     page.wait_for_url(lambda url: "/ui" in url and "/login" not in url)
     expect(page.get_by_label("LiteLLM home")).to_be_visible()
 

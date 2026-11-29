@@ -96,7 +96,7 @@ test.describe("Internal User - own team key model scope", () => {
         await page
           .getByPlaceholder("Enter your password")
           .fill(MEMBER_PASSWORD);
-        await page.getByRole("button", { name: "Login", exact: true }).click();
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
         await expectUnrestrictedDashboard(page);
         await dismissFeedbackPopup(page);
 

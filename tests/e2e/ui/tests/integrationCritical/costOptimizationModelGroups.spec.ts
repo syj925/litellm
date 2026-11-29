@@ -31,7 +31,7 @@ test("cache leakage by model merges a deployment's resolved and requested model 
     await page.goto("/ui/login");
     await page.getByPlaceholder("Enter your email").fill("admin");
     await page.getByPlaceholder("Enter your password").fill(master);
-    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(
       (url) =>
         url.pathname.startsWith("/ui") && !url.pathname.includes("login"),
