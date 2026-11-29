@@ -3724,3 +3724,128 @@ async def test_async_post_call_failure_hook_disable_pre_routing_error_logs(
             user_api_key_dict=user_api_key_dict,
         )
     assert len(writer.rows) == rows_written
+
+
+_LIST_COST: Final = 0.01
+_GROUP_RATIO_TIMES_ORG_DISCOUNT: Final = 1.5 * 0.8
+
+
+@pytest.mark.asyncio
+async def test_a_success_is_billed_at_the_stamped_multiplier(  # test-quality-ok: the written amount is the charge
+) -> None:
+    writer: Final = create_autospec(DBSpendUpdateWriter, instance=True)
+    writer.update_database.return_value = True
+    increment_spend_counters: Final = AsyncMock()
+    update_cache: Final = AsyncMock()
+    kwargs: Final = {
+        "model": "claude-sonnet-5-5",
+        "call_type": "acompletion",
+        "stream": False,
+        "litellm_params": {
+            "metadata": {
+                "user_api_key": "hashed-key",
+                "user_api_key_user_id": "user-1",
+                "user_api_key_billing_multiplier": _GROUP_RATIO_TIMES_ORG_DISCOUNT,
+            }
+        },
+        "standard_logging_object": {"response_cost": _LIST_COST, "request_tags": None},
+    }
+
+    with (
+        patch("litellm.proxy.proxy_server.increment_spend_counters", increment_spend_counters),
+        patch("litellm.proxy.proxy_server.update_cache", update_cache),
+    ):
+        await ProxyDBLogger(spend_writer=lambda: writer)._PROXY_track_cost_callback(
+            kwargs=kwargs, completion_response=None, start_time=datetime.now(), end_time=datetime.now()
+        )
+        await asyncio.sleep(0)
+
+    billed: Final = pytest.approx(_LIST_COST * _GROUP_RATIO_TIMES_ORG_DISCOUNT)
+    assert writer.update_database.call_args.kwargs["response_cost"] == billed
+    assert increment_spend_counters.call_args.kwargs["response_cost"] == billed
+    assert update_cache.call_args.kwargs["response_cost"] == billed
+
+
+@pytest.mark.asyncio
+async def test_an_unstamped_success_is_billed_at_list_cost(  # test-quality-ok: the written amount is the charge
+) -> None:
+    writer: Final = create_autospec(DBSpendUpdateWriter, instance=True)
+    writer.update_database.return_value = True
+    kwargs: Final = {
+        "model": "claude-sonnet-5-5",
+        "call_type": "acompletion",
+        "stream": False,
+        "litellm_params": {
+            "metadata": {
+                "user_api_key": "hashed-key",
+                "user_api_key_user_id": "user-1",
+                "user_api_key_billing_multiplier": 0,
+            }
+        },
+        "standard_logging_object": {"response_cost": _LIST_COST, "request_tags": None},
+    }
+
+    with (
+        patch("litellm.proxy.proxy_server.increment_spend_counters", AsyncMock()),
+        patch("litellm.proxy.proxy_server.update_cache", AsyncMock()),
+    ):
+        await ProxyDBLogger(spend_writer=lambda: writer)._PROXY_track_cost_callback(
+            kwargs=kwargs, completion_response=None, start_time=datetime.now(), end_time=datetime.now()
+        )
+
+    assert writer.update_database.call_args.kwargs["response_cost"] == pytest.approx(_LIST_COST)
+
+
+def _billed_key() -> UserAPIKeyAuth:
+    key: Final = UserAPIKeyAuth(api_key="test_api_key")
+    key.billing_multiplier = _GROUP_RATIO_TIMES_ORG_DISCOUNT
+    return key
+
+
+@pytest.mark.asyncio
+async def test_a_recovered_stream_cost_is_charged_the_multiplier_once() -> None:
+    writer: Final = create_autospec(DBSpendUpdateWriter, instance=True)
+    request_data: Final = {
+        "model": "claude-sonnet-5-5",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "metadata": {},
+        "proxy_server_request": {"request_id": "stream-broke"},
+        "combined_usage_object": Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+        "response_cost": _LIST_COST,
+    }
+
+    await ProxyDBLogger(spend_writer=lambda: writer).async_post_call_failure_hook(
+        request_data=request_data,
+        original_exception=Exception("stream broke mid-flight"),
+        user_api_key_dict=_billed_key(),
+    )
+
+    assert writer.update_database.call_args.kwargs["response_cost"] == pytest.approx(
+        _LIST_COST * _GROUP_RATIO_TIMES_ORG_DISCOUNT
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_finalized_failure_is_billed_the_multiplier_once(  # test-quality-ok: the written amount is the charge
+) -> None:
+    writer: Final = create_autospec(DBSpendUpdateWriter, instance=True)
+    writer.update_database.return_value = True
+    increment_spend_counters: Final = AsyncMock()
+    request_data: Final = {
+        "model": "claude-sonnet-5-5",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "metadata": {},
+        "proxy_server_request": {"request_id": "finalized-failure"},
+        "standard_logging_object": {"cost_finalized": True, "response_cost": _LIST_COST},
+    }
+
+    with patch("litellm.proxy.proxy_server.increment_spend_counters", increment_spend_counters):
+        await ProxyDBLogger(spend_writer=lambda: writer).async_post_call_failure_hook(
+            request_data=request_data,
+            original_exception=Exception("guardrail blocked the response"),
+            user_api_key_dict=_billed_key(),
+        )
+
+    billed: Final = pytest.approx(_LIST_COST * _GROUP_RATIO_TIMES_ORG_DISCOUNT)
+    assert writer.update_database.call_args.kwargs["response_cost"] == billed
+    assert increment_spend_counters.call_args.kwargs["response_cost"] == billed

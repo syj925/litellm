@@ -208,6 +208,8 @@ class UserAPIKeyAuth(LiteLLM_VerificationTokenView):  # the expected response ob
     org_budget_snapshot: OrgBudgetSnapshot | None = Field(default=None, exclude=True)
     matched_model_access_groups: list[str] | None = Field(default=None, exclude=True)
     budget_throttle_pct: float | None = Field(default=None, exclude=True)
+    effective_channel_group_id: str | None = Field(default=None, exclude=True)
+    billing_multiplier: float = Field(default=1.0, exclude=True)
     user: object | None = None  # Expanded user object when expand=user is used
     created_by_user: object | None = None  # Expanded created_by user when expand=user is used
     end_user_object_permission: LiteLLM_ObjectPermissionTable | None = None
@@ -245,6 +247,8 @@ class UserAPIKeyAuth(LiteLLM_VerificationTokenView):  # the expected response ob
         values.pop("invoked_agent_policy", None)
         values.pop("agent_invocation_cost", None)
         values.pop("billing_agent_policy", None)
+        values.pop("effective_channel_group_id", None)
+        values.pop("billing_multiplier", None)
         api_key: Final = values.get("api_key")
         if api_key is not None:
             values.update({"token": cls._safe_hash_litellm_api_key(api_key)})  # pyright: ignore[reportArgumentType]  # non-str fails in the hasher

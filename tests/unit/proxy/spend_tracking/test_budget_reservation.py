@@ -588,3 +588,35 @@ async def test_group_reserves_on_its_current_deployments_after_another_vendors_d
     by_own_name: Final = litellm.token_counter(model="prod", messages=_MULTILINGUAL_MESSAGES)
     assert openai_only != by_own_name
     assert (await _input_tokens(router, "prod"))["prod"] == by_own_name
+
+
+async def _reserve_with_multiplier(multiplier: float) -> dict | None:
+    token: Final = UserAPIKeyAuth(
+        api_key="sk-test", token=f"hashed-token-{multiplier}", max_budget=100.0, spend=0.0
+    )
+    token.billing_multiplier = multiplier
+    return await reserve_budget_for_request(
+        request_body={"model": "gpt-4o", "input": "hello", "max_output_tokens": 50},
+        route="/v1/responses",
+        llm_router=None,
+        valid_token=token,
+        team_object=None,
+        user_object=None,
+        prisma_client=None,
+        user_api_key_cache=UserApiKeyCache(),
+        proxy_logging_obj=ProxyLogging(user_api_key_cache=DualCache()),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multiplier", [1.5, 0.8])
+async def test_the_reserved_amount_scales_with_the_billing_multiplier(
+    spend_counter_cache: DualCache, multiplier: float
+) -> None:
+    list_price: Final = await _reserve_with_multiplier(1.0)
+    billed: Final = await _reserve_with_multiplier(multiplier)
+
+    assert list_price is not None and billed is not None
+    assert billed["reserved_cost"] == pytest.approx(list_price["reserved_cost"] * multiplier)
+    assert billed["input_cost"] == pytest.approx(list_price["input_cost"] * multiplier)
+    assert list_price["input_cost"] > 0

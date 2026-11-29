@@ -680,6 +680,12 @@ class LiteLLMRoutes(enum.Enum):
             "/rate_limit_tier/delete",
             "/rate_limit_tier/assign",
             "/rate_limit_tier/run_auto_upgrades",
+            "/channel_group/list",
+            "/channel_group/info",
+            "/channel_group/new",
+            "/channel_group/update",
+            "/channel_group/delete",
+            "/organization/discount",
             # model
             "/model/new",
             "/model/update",
@@ -849,6 +855,7 @@ class LiteLLMRoutes(enum.Enum):
         "/rate_limit_tier/organization_usage",
         "/rate_limit_tier/organization_limits",
         "/rate_limit_tier/my_organizations",
+        "/channel_group/catalog",
         "/lens",
         "/lens/{path:path}",
         "/telemetry/ui_events",
@@ -3781,6 +3788,8 @@ class SpendLogsMetadata(TypedDict):
     user_api_key_user_id: str | None
     user_api_key_user_email: ReadOnly[str | None]
     user_api_key_team_alias: str | None
+    user_api_key_channel_group: ReadOnly[NotRequired[str | None]]
+    user_api_key_billing_multiplier: ReadOnly[NotRequired[float | None]]
     spend_logs_metadata: dict | None  # special param to log k,v pairs to spendlogs for a call
     requester_ip_address: str | None
     user_agent: ReadOnly[str | None]

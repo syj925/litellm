@@ -2311,3 +2311,108 @@ async def test_non_object_metadata_is_served_like_unset_mappings_whatever_the_ba
     )
     assert mapped == unset
     assert mapped[1] == "usecase-deployment"
+
+
+async def _cached_group_and_org(
+    group_ratio: float, org_discount: float
+) -> "litellm.proxy.common_utils.user_api_key_cache.UserApiKeyCache":
+    from datetime import datetime
+
+    from litellm.models.channel_group import LiteLLM_ChannelGroupTable
+    from litellm.proxy._types import LiteLLM_OrganizationTable
+    from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
+
+    stamped_at: Final = datetime(2026, 11, 29, 12, 0)
+    cache: Final = UserApiKeyCache()
+    await cache.async_set_cache(
+        key="channel_group:aws-bedrock",
+        value=LiteLLM_ChannelGroupTable(
+            group_id="aws-bedrock",
+            display_name="AWS Bedrock",
+            price_ratio=group_ratio,
+            created_at=stamped_at,
+            created_by="admin",
+            updated_at=stamped_at,
+            updated_by="admin",
+        ),
+    )
+    await cache.async_set_cache(
+        key="org_id:org-1:with_budget",
+        value=LiteLLM_OrganizationTable(
+            organization_id="org-1",
+            budget_id="budget-1",
+            created_by="admin",
+            updated_by="admin",
+            discount_multiplier=org_discount,
+        ),
+    )
+    return cache
+
+
+@pytest.mark.asyncio
+async def test_auth_stamps_the_keys_group_and_the_ratio_times_the_org_discount() -> None:
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.auth.user_api_key_auth import _stamp_channel_group
+
+    key: Final = UserAPIKeyAuth(api_key="sk-key", channel_group_id="aws-bedrock", org_id="org-1")
+
+    await _stamp_channel_group(
+        user_api_key_auth_obj=key,
+        prisma_client=MagicMock(),
+        user_api_key_cache=await _cached_group_and_org(group_ratio=1.5, org_discount=0.8),
+        proxy_logging_obj=None,
+    )
+
+    assert key.effective_channel_group_id == "aws-bedrock"
+    assert key.billing_multiplier == pytest.approx(1.2)
+
+
+@pytest.mark.asyncio
+async def test_an_ungrouped_key_still_gets_its_org_discount() -> None:
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.auth.user_api_key_auth import _stamp_channel_group
+
+    key: Final = UserAPIKeyAuth(api_key="sk-key", org_id="org-1")
+
+    await _stamp_channel_group(
+        user_api_key_auth_obj=key,
+        prisma_client=MagicMock(),
+        user_api_key_cache=await _cached_group_and_org(group_ratio=1.5, org_discount=0.9),
+        proxy_logging_obj=None,
+    )
+
+    assert key.effective_channel_group_id is None
+    assert key.billing_multiplier == pytest.approx(0.9)
+
+
+@pytest.mark.asyncio
+async def test_a_key_whose_group_no_longer_exists_is_refused() -> None:
+    from litellm.proxy._types import ProxyException, UserAPIKeyAuth
+    from litellm.proxy.auth.user_api_key_auth import _stamp_channel_group
+    from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
+
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_channelgrouptable.find_unique = AsyncMock(return_value=None)
+    key: Final = UserAPIKeyAuth(api_key="sk-key", channel_group_id="deleted-group")
+
+    with pytest.raises(ProxyException, match="This key's group no longer exists") as denial:
+        await _stamp_channel_group(
+            user_api_key_auth_obj=key,
+            prisma_client=prisma_client,
+            user_api_key_cache=UserApiKeyCache(),
+            proxy_logging_obj=None,
+        )
+
+    assert str(denial.value.code) == "403"
+    assert key.billing_multiplier == 1.0
+
+
+def test_a_caller_cannot_set_its_own_group_or_multiplier_on_the_auth_object() -> None:
+    from litellm.proxy._types import UserAPIKeyAuth
+
+    forged: Final = UserAPIKeyAuth.model_validate(
+        {"api_key": "sk-key", "effective_channel_group_id": "claude-official", "billing_multiplier": 0.01}
+    )
+
+    assert forged.effective_channel_group_id is None
+    assert forged.billing_multiplier == 1.0

@@ -13,6 +13,7 @@ import re
 import secrets
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from functools import partial
 from types import MappingProxyType
 from typing import Final, NamedTuple, Protocol, Union, cast
 
@@ -168,6 +169,13 @@ from litellm.proxy.db.db_lookup_gate import bounded_db_lookup
 from litellm.proxy.db.db_span import db_span
 from litellm.proxy.db.exception_handler import PrismaDBExceptionHandler
 from litellm.proxy.litellm_pre_call_utils import LiteLLMProxyRequestSetup
+from litellm.proxy.management_helpers.channel_groups import (
+    Grouped,
+    MissingGroup,
+    billing_multiplier,
+    effective_channel_group,
+    get_channel_group_object,
+)
 from litellm.proxy.spend_tracking.carried_budget_state import carry_team_and_user_budget_state
 from litellm.proxy.spend_tracking.spend_counter_batch import (
     bind_admission_counter_keys,
@@ -3463,6 +3471,42 @@ async def _inherit_org_identity(
     user_api_key_auth_obj.organization_rpm_limit = budget.rpm_limit
 
 
+async def _stamp_channel_group(
+    user_api_key_auth_obj: UserAPIKeyAuth,
+    prisma_client: PrismaClient | None,
+    user_api_key_cache: UserApiKeyCache,
+    proxy_logging_obj: ProxyLogging | None,
+) -> None:
+    if prisma_client is None:
+        return
+    effective: Final = await effective_channel_group(
+        user_api_key_auth_obj.channel_group_id,
+        partial(get_channel_group_object, prisma_client=prisma_client, user_api_key_cache=user_api_key_cache),
+    )
+    if isinstance(effective, MissingGroup):
+        raise ProxyException(
+            message="This key's group no longer exists",
+            type=ProxyErrorTypes.auth_error,
+            param="channel_group_id",
+            code=status.HTTP_403_FORBIDDEN,
+        )
+    org_object: Final = (
+        None
+        if user_api_key_auth_obj.org_id is None
+        else await get_org_object_for_request(
+            org_id=user_api_key_auth_obj.org_id,
+            prisma_client=prisma_client,
+            user_api_key_cache=user_api_key_cache,
+            parent_otel_span=user_api_key_auth_obj.parent_otel_span,
+            proxy_logging_obj=proxy_logging_obj,
+        )
+    )
+    group_id: Final = effective.group.group_id if isinstance(effective, Grouped) else None
+    multiplier: Final = billing_multiplier(effective, None if org_object is None else org_object.discount_multiplier)
+    user_api_key_auth_obj.effective_channel_group_id = group_id  # rebind-ok: the per-request token routing reads
+    user_api_key_auth_obj.billing_multiplier = multiplier  # rebind-ok: the per-request token spend tracking reads
+
+
 def is_no_auth_dev_mode(master_key: str | None, general_settings: Mapping[str, object]) -> bool:
     return master_key is None and not any(
         general_settings.get(flag, False)
@@ -3793,6 +3837,12 @@ async def run_centralized_common_checks(
         prisma_client=prisma_client,
         user_api_key_cache=user_api_key_cache,
         parent_otel_span=parent_otel_span,
+        proxy_logging_obj=proxy_logging_obj,
+    )
+    await _stamp_channel_group(
+        user_api_key_auth_obj=user_api_key_auth_obj,
+        prisma_client=prisma_client,
+        user_api_key_cache=user_api_key_cache,
         proxy_logging_obj=proxy_logging_obj,
     )
 

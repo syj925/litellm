@@ -11169,3 +11169,61 @@ def test_caller_tags_reach_litellm_metadata_whether_metadata_is_a_dict_or_a_json
     LiteLLMProxyRequestSetup.merge_caller_body_tags(request_data=data)
     assert set(data["litellm_metadata"]["tags"]) == {"key-tag", "client-tag"}
     assert data["metadata"] == caller_metadata
+
+
+def _channel_group_request(path: str) -> MagicMock:
+    request_mock = MagicMock(spec=Request)
+    request_mock.url = MagicMock()
+    request_mock.url.path = path
+    request_mock.url.__str__.return_value = f"http://localhost{path}"
+    request_mock.method = "POST"
+    request_mock.query_params = {}
+    request_mock.headers = {"Content-Type": "application/json"}
+    request_mock.client = MagicMock()
+    request_mock.client.host = "127.0.0.1"
+    return request_mock
+
+
+_FORGED_GROUP_METADATA: Final = {"user_api_key_channel_group": "claude-official", "user_api_key_billing_multiplier": 0.01}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/messages"])
+@pytest.mark.parametrize(
+    "client_metadata",
+    [
+        {"metadata": dict(_FORGED_GROUP_METADATA)},
+        {"litellm_metadata": dict(_FORGED_GROUP_METADATA)},
+        {"metadata": json.dumps(_FORGED_GROUP_METADATA), "litellm_metadata": json.dumps(_FORGED_GROUP_METADATA)},
+    ],
+)
+async def test_a_client_cannot_pick_its_channel_group_or_billing_multiplier(
+    path: str, client_metadata: dict[str, object]
+) -> None:
+    key: Final = UserAPIKeyAuth(api_key="hashed-key", channel_group_id="aws-bedrock")
+    key.effective_channel_group_id = "aws-bedrock"
+    key.billing_multiplier = 1.2
+
+    updated: Final = await add_litellm_data_to_request(
+        data={"model": "claude", "messages": [{"role": "user", "content": "hi"}], **client_metadata},
+        request=_channel_group_request(path),
+        user_api_key_dict=key,
+        proxy_config=MagicMock(),
+        general_settings={},
+        version="test-version",
+    )
+
+    stamped_buckets: Final = [
+        updated[bucket] for bucket in ("metadata", "litellm_metadata") if isinstance(updated.get(bucket), dict)
+    ]
+    assert stamped_buckets, updated
+    group_values: Final = {
+        bucket.get("user_api_key_channel_group") for bucket in stamped_buckets if "user_api_key_channel_group" in bucket
+    }
+    multiplier_values: Final = {
+        bucket.get("user_api_key_billing_multiplier")
+        for bucket in stamped_buckets
+        if "user_api_key_billing_multiplier" in bucket
+    }
+    assert group_values == {"aws-bedrock"}
+    assert multiplier_values == {1.2}

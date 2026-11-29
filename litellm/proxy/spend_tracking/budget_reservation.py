@@ -41,6 +41,7 @@ from litellm.proxy.common_utils.user_api_key_cache import (
     tag_cache_key,
     team_membership_reservation_cache_key,
 )
+from litellm.proxy.spend_tracking.billing_multiplier import billed_cost
 from litellm.proxy.spend_tracking.input_tokens import (
     count_input_tokens,
     count_input_tokens_for_model,
@@ -283,11 +284,14 @@ async def reserve_budget_for_request(
         raw_body=raw_body,
     )
 
-    reservation_cost = estimate_request_max_cost(
+    list_reservation_cost: Final = estimate_request_max_cost(
         request_body=request_body,
         route=route,
         llm_router=llm_router,
         input_token_counts=input_token_counts,
+    )
+    reservation_cost = (
+        None if list_reservation_cost is None else billed_cost(list_reservation_cost, valid_token.billing_multiplier)
     )
     # estimate_request_max_cost still returns None when the model is unknown
     # to the cost map (no token-priced cost fields, e.g. image/audio routes).
@@ -330,7 +334,7 @@ async def reserve_budget_for_request(
         "entries": applied_entries,
         "finalized": False,
         "callback_bound": False,
-        "input_cost": min(float(input_cost or 0.0), reservation_cost),
+        "input_cost": min(billed_cost(float(input_cost or 0.0), valid_token.billing_multiplier), reservation_cost),
         "input_tokens": max(input_token_counts.values(), default=None),
     }
     _start_reservation_lease_renewal(

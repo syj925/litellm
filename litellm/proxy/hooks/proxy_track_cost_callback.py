@@ -39,6 +39,7 @@ from litellm.proxy.db.db_spend_update_writer import (
 from litellm.proxy.hooks.search_free_tier import apply_search_free_tier
 from litellm.proxy.litellm_pre_call_utils import LiteLLMProxyRequestSetup, metadata_variable_name_for_request
 from litellm.proxy.route_llm_request import ProxyModelNotFoundError
+from litellm.proxy.spend_tracking.billing_multiplier import billed_cost, multiplier_from_metadata
 from litellm.proxy.spend_tracking.spend_counter_batch import post_call_counter_keys, spend_counter_batch_scope
 from litellm.proxy.spend_tracking.spend_event import (
     ObjectMapping,
@@ -590,7 +591,8 @@ class _ProxyDBLogger(CustomLogger):
         request_tags: list[str] | None = None,
     ) -> None:
         """One spend row (and one key/team/user spend deduction) per ``(response_cost, kwargs)`` pair."""
-        for row_cost, row_kwargs in spend_rows:
+        multiplier: Final = user_api_key_dict.billing_multiplier
+        for row_cost, row_kwargs in ((billed_cost(cost, multiplier), kwargs) for cost, kwargs in spend_rows):
             if completed_cost:
                 from litellm.proxy.proxy_server import increment_spend_counters, proxy_logging_obj
 
@@ -704,7 +706,7 @@ class _ProxyDBLogger(CustomLogger):
                 sl_object if sl_object is not None else kwargs  # pyright: ignore[reportUnknownArgumentType]  # untyped success-callback payload
             ).get("response_cost")
             priced_cost: Final = raw_cost if isinstance(raw_cost, (int, float)) else None
-            response_cost: Final = (
+            list_cost: Final = (
                 await apply_search_free_tier(
                     kwargs=kwargs,  # pyright: ignore[reportUnknownArgumentType]  # untyped success-callback payload
                     sl_object=sl_object,  # pyright: ignore[reportUnknownArgumentType]  # payload carries untyped lists
@@ -729,7 +731,8 @@ class _ProxyDBLogger(CustomLogger):
                 router=get_llm_router(),
             )
 
-            if response_cost is not None:
+            if list_cost is not None:
+                response_cost: Final = billed_cost(list_cost, multiplier_from_metadata(_OBJECT_MAPPING.validate_python(metadata)))
                 user_api_key: Final = metadata.get("user_api_key", None)
                 verbose_proxy_logger.debug(
                     "user_api_key %s, user_id %s, team_id %s, end_user_id %s",
@@ -750,6 +753,7 @@ class _ProxyDBLogger(CustomLogger):
                     ## UPDATE DATABASE
                     charged: Final = await _update_database_and_spend_counters(
                         proxy_logging_obj=proxy_logging_obj,
+                        spend_writer=self._spend_writer(),
                         increment_spend_counters=increment_spend_counters,
                         user_api_key=user_api_key,
                         user_id=user_id,

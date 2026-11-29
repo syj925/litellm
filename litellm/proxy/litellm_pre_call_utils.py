@@ -2057,6 +2057,8 @@ class LiteLLMProxyRequestSetup:
                 user_api_key_dict.budget_reset_at.isoformat() if user_api_key_dict.budget_reset_at else None
             ),
             user_api_key_auth_metadata=auth_metadata,
+            user_api_key_channel_group=user_api_key_dict.effective_channel_group_id,
+            user_api_key_billing_multiplier=user_api_key_dict.billing_multiplier,
         )
         return user_api_key_logged_metadata
 

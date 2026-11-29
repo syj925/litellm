@@ -2587,3 +2587,107 @@ async def test_a_team_alias_cannot_dispatch_to_a_model_outside_the_org(org_metad
         )
 
     assert exc_info.value.code == "403"
+
+
+def _channel_group_router() -> litellm.Router:
+    return litellm.Router(
+        model_list=[
+            {
+                "model_name": "claude-sonnet-5-5",
+                "litellm_params": {"model": "bedrock/us.anthropic.claude-sonnet-5-5"},
+                "model_info": {"id": "bedrock-sonnet", "access_groups": ["aws-bedrock"]},
+            },
+            {
+                "model_name": "official-only",
+                "litellm_params": {"model": "anthropic/claude-sonnet-5-5", "api_key": "sk-ant-test"},
+                "model_info": {"id": "official-sonnet", "access_groups": ["claude-official"]},
+            },
+        ]
+    )
+
+
+def _grouped_key(group_id: str | None) -> UserAPIKeyAuth:
+    key: Final = UserAPIKeyAuth(token="grouped-token", channel_group_id=group_id)
+    key.effective_channel_group_id = group_id
+    return key
+
+
+async def _grouped_common_checks(
+    group_id: str | None, request_body: dict[str, object], route: str = "/chat/completions"
+) -> bool:
+    return await common_checks(
+        request_body=request_body,
+        team_object=None,
+        user_object=None,
+        end_user_object=None,
+        global_proxy_spend=None,
+        general_settings={},
+        route=route,
+        llm_router=_channel_group_router(),
+        proxy_logging_obj=MagicMock(spec=ProxyLogging),
+        valid_token=_grouped_key(group_id),
+        request=Request({"type": "http", "method": "POST", "path": route, "headers": [], "query_string": b""}),
+        skip_budget_checks=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_grouped_key_may_call_a_model_its_group_offers() -> None:
+    assert await _grouped_common_checks("aws-bedrock", {"model": "claude-sonnet-5-5"}) is True
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        {"model": "official-only"},
+        {"model": "bedrock-sonnet"},
+        {"model": "claude-sonnet-5-5", "fallbacks": ["official-only"]},
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_grouped_key_is_refused_a_model_outside_its_group(request_body: dict[str, object]) -> None:
+    with pytest.raises(ProxyException, match="is not offered in group aws-bedrock") as denial:
+        await _grouped_common_checks("aws-bedrock", request_body)
+
+    assert str(denial.value.code) == str(status.HTTP_403_FORBIDDEN)
+    assert await _grouped_common_checks(None, request_body) is True
+
+
+@pytest.mark.asyncio
+async def test_a_grouped_key_is_refused_a_resolved_fallback_outside_its_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.auth.auth_checks import can_key_call_resolved_model
+
+    monkeypatch.setattr(proxy_server, "prisma_client", None)
+    router: Final = _channel_group_router()
+
+    await can_key_call_resolved_model(
+        model="claude-sonnet-5-5", llm_model_list=None, valid_token=_grouped_key("aws-bedrock"), llm_router=router
+    )
+    with pytest.raises(ProxyException, match="official-only is not offered in group aws-bedrock"):
+        await can_key_call_resolved_model(
+            model="official-only", llm_model_list=None, valid_token=_grouped_key("aws-bedrock"), llm_router=router
+        )
+
+
+@pytest.mark.parametrize(
+    ("route", "request_body"),
+    [
+        ("/v1/files", {}),
+        ("/v1/batches", {"input_file_id": "file-abc"}),
+        ("/v1/batches/batch_123", {}),
+        ("/anthropic/v1/messages", {"model": "claude-sonnet-5-5"}),
+        ("/chat/completions", {"model": "claude-sonnet-5-5", "api_base": "https://attacker.example"}),
+        ("/chat/completions", {"model": "claude-sonnet-5-5", "api_key": "sk-own"}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_grouped_key_is_refused_routes_the_group_filter_does_not_cover(
+    route: str, request_body: dict[str, object]
+) -> None:
+    with pytest.raises(ProxyException, match="Keys in group aws-bedrock cannot use") as denial:
+        await _grouped_common_checks("aws-bedrock", request_body, route=route)
+
+    assert str(denial.value.code) == str(status.HTTP_403_FORBIDDEN)

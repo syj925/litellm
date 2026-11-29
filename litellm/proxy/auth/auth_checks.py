@@ -167,6 +167,7 @@ from litellm.repositories.table_repositories import (
 from litellm.repositories.team_repository import TeamRepository
 from litellm.repositories.user_repository import UserRepository
 from litellm.router import Router
+from litellm.router_utils.clientside_credential_handler import clientside_credential_keys
 from litellm.types.proxy.auth.auth_checks import UserNotFoundError
 from litellm.types.proxy.model_access_group_budget import ModelAccessGroupBudget
 from litellm.types.router import DeploymentTypedDict
@@ -1237,6 +1238,8 @@ async def common_checks(
         route=route,
         allowed_routes=LiteLLMRoutes.passthrough_routes_wildcard.value,
     ) or request_dispatched_to_pass_through_endpoint(request)
+    if valid_token is not None:
+        check_channel_group_route(route, _typed_request_body(request_body), valid_token, pass_through_route)
     headers_only: Final = (
         RouteChecks.check_route_access(
             route=route,
@@ -1306,11 +1309,12 @@ async def common_checks(
             )
 
     if _model and valid_token is not None:
+        requested_models: Final = (
+            *((_model,) if isinstance(_model, str) else _model),
+            *request_fallback_model_names(_typed_request_body(request_body)),
+        )
         await check_org_model_ceiling(
-            models=(
-                *((_model,) if isinstance(_model, str) else _model),
-                *request_fallback_model_names(_typed_request_body(request_body)),
-            ),
+            models=requested_models,
             valid_token=valid_token,
             team_object=team_object,
             llm_router=llm_router,
@@ -1318,6 +1322,7 @@ async def common_checks(
             user_api_key_cache=user_api_key_cache,
             proxy_logging_obj=proxy_logging_obj,
         )
+        check_channel_group_models(requested_models, valid_token, llm_router)
 
     if end_user_object is not None and end_user_object.models:
         with tracer.trace("litellm.proxy.auth.common_checks.can_customer_call_model"):
@@ -4382,6 +4387,8 @@ def copy_user_api_key_auth_for_cache(
     copied_key_obj: Final = user_api_key_obj.model_copy()
     copied_key_obj.budget_reservation = None
     copied_key_obj.budget_throttle_pct = None
+    copied_key_obj.effective_channel_group_id = None
+    copied_key_obj.billing_multiplier = 1.0
     copied_key_obj.parent_otel_span = None
     copied_key_obj.request_route = None
     return copied_key_obj
@@ -5734,6 +5741,7 @@ async def can_key_call_resolved_model(
         user_api_key_cache=user_api_key_cache,
         proxy_logging_obj=proxy_logging_obj,
     )
+    check_channel_group_models((model,), valid_token, llm_router)
 
 
 def can_org_access_model(
@@ -5795,6 +5803,68 @@ async def check_org_model_ceiling(
             org_object=org_object,
             llm_router=llm_router,
             key_model_aliases=key_model_aliases_for_auth_check(valid_token),
+        )
+
+
+def check_channel_group_models(models: tuple[str, ...], valid_token: UserAPIKeyAuth, llm_router: Router | None) -> None:
+    group_id: Final = valid_token.effective_channel_group_id
+    if group_id is None:
+        return
+    for model in models:
+        try:
+            can_object_call_model(
+                model=model,
+                llm_router=llm_router,
+                models=[group_id],
+                key_model_aliases=key_model_aliases_for_auth_check(valid_token),
+                object_type="key",
+            )
+        except ModelAccessDeniedProxyException as denial:
+            raise ModelAccessDeniedProxyException(
+                message=f"Model {model} is not offered in group {group_id}",
+                internal_message=denial.internal_message,
+                type=denial.type,
+                param="model",
+                code=denial.code,
+            ) from denial
+
+
+_CHANNEL_GROUP_REFUSED_ROUTES: Final = (
+    "/v1/files",
+    "/files",
+    "/v1/files/*",
+    "/files/*",
+    "/v1/batches",
+    "/batches",
+    "/v1/batches/*",
+    "/batches/*",
+    "/v1/messages/batches",
+    "/v1/messages/batches/*",
+)
+
+
+def check_channel_group_route(
+    route: str, request_body: Mapping[str, object], valid_token: UserAPIKeyAuth, pass_through_route: bool
+) -> None:
+    """Provider pass-through, files and batches, and client-side credentials reach a deployment without the router's
+    channel group filter, so a grouped key may not use them."""
+    group_id: Final = valid_token.effective_channel_group_id
+    if group_id is None:
+        return
+    refused: Final = (
+        pass_through_route
+        or RouteChecks.check_route_access(route=route, allowed_routes=_CHANNEL_GROUP_REFUSED_ROUTES)
+        or (
+            RouteChecks.is_llm_api_route(route=route)
+            and any(credential in request_body for credential in clientside_credential_keys)
+        )
+    )
+    if refused:
+        raise ProxyException(
+            message=f"Keys in group {group_id} cannot use {route} with this request",
+            type=ProxyErrorTypes.auth_error,
+            param="channel_group_id",
+            code=status.HTTP_403_FORBIDDEN,
         )
 
 
