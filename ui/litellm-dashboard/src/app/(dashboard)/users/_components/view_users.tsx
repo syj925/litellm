@@ -18,7 +18,8 @@ import OnboardingModal, { InvitationLink } from "@/components/onboarding_link";
 import { InviteTeammateButton } from "@/components/organization/InviteMemberModal";
 
 import { DEBOUNCE_WAIT_MS } from "@/utils/debounceConstants";
-import { all_admin_roles, isAdminRole, isProxyAdminRole } from "@/utils/roles";
+import { all_admin_roles, isAdminRole, isProxyAdminRole, orgMembershipRoleLabel } from "@/utils/roles";
+import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
 import { useDebouncedValue } from "@tanstack/react-pacer/debouncer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -61,6 +62,20 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
 }) => {
   const isProxyAdmin = userRole ? isProxyAdminRole(userRole) : false;
   const queryClient = useQueryClient();
+  const { data: organizations } = useOrganizations();
+  const membershipRoleByUserId = useMemo(
+    () =>
+      new Map(
+        (organizations ?? []).flatMap((org) =>
+          (org.members ?? []).map((member) => [member.user_id, member.user_role] as const),
+        ),
+      ),
+    [organizations],
+  );
+  const customerRoleOf = useCallback(
+    (user: UserInfo) => orgMembershipRoleLabel(membershipRoleByUserId.get(user.user_id)),
+    [membershipRoleByUserId],
+  );
 
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
@@ -299,6 +314,8 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
       isLoading={userListQuery.isLoading || userListQuery.isPlaceholderData}
       possibleUIRoles={possibleUIRoles}
       teams={teams}
+      canManageUsers={isProxyAdmin}
+      customerRoleOf={customerRoleOf}
       canViewUserUsage={all_admin_roles.includes(userRole ?? "")}
       sorting={sorting}
       onSortingChange={handleSortingChange}

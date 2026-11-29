@@ -174,7 +174,7 @@ export default function InviteMemberModal({ open, onClose, organizations, onInvi
         setIsInvitationLinkModalVisible={close}
         baseUrl={getProxyBaseUrl()}
         invitationLinkData={{ id: invite.invitation_id, user_id: invite.user_id, has_user_setup_sso: false }}
-        modalType="invitation"
+        modalType="teammateInvitation"
       />
     );
   }

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatNumberWithCommas } from "@/utils/dataUtils";
+import { ORG_MEMBERSHIP_ROLE_OPTIONS, orgMembershipRoleLabel } from "@/utils/roles";
 import { teamDetailHref } from "@/utils/entityLinks";
 import { createTeamAliasMap } from "@/utils/teamUtils";
 import { BadgeLink } from "@/components/shared/BadgeLink";
@@ -289,6 +290,7 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
               onDelete={(member) => handleMemberDelete(member)}
               onAddMember={() => (is_proxy_admin ? setIsAddMemberModalVisible(true) : setIsInviteModalVisible(true))}
               roleColumnTitle="Organization Role"
+              roleLabel={orgMembershipRoleLabel}
               extraColumns={orgExtraColumns}
               emptyText="No members found"
             />
@@ -304,7 +306,7 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
             <CardContent>
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-foreground">Organization Settings</h2>
-                {canEditOrg && !isEditing && <Button onClick={() => setIsEditing(true)}>Edit Settings</Button>}
+                {is_proxy_admin && !isEditing && <Button onClick={() => setIsEditing(true)}>Edit Settings</Button>}
               </div>
 
               {isEditing ? (
@@ -407,11 +409,7 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
           title: "Edit Member",
           showEmail: true,
           showUserId: true,
-          roleOptions: [
-            { label: "Organization admin", value: "org_admin" },
-            { label: "Member", value: "internal_user" },
-            { label: "Viewer", value: "internal_user_viewer" },
-          ],
+          roleOptions: [...ORG_MEMBERSHIP_ROLE_OPTIONS],
         }}
       />
     </div>

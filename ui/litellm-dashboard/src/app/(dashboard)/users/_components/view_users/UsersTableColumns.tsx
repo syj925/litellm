@@ -31,13 +31,21 @@ function isScimInactive(user: UserInfo): boolean {
 
 interface UserRowActionsProps {
   user: UserInfo;
+  canManageUsers: boolean;
   canViewUserUsage: boolean;
   onUserClick: (userId: string, openInEditMode?: boolean) => void;
   onDeleteUser: (user: UserInfo) => void;
   onResetPassword: (userId: string) => void;
 }
 
-function UserRowActions({ user, canViewUserUsage, onUserClick, onDeleteUser, onResetPassword }: UserRowActionsProps) {
+function UserRowActions({
+  user,
+  canManageUsers,
+  canViewUserUsage,
+  onUserClick,
+  onDeleteUser,
+  onResetPassword,
+}: UserRowActionsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -48,14 +56,18 @@ function UserRowActions({ user, canViewUserUsage, onUserClick, onDeleteUser, onR
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem onClick={() => onUserClick(user.user_id, true)} data-testid="user-action-edit">
-          <Pencil />
-          Edit user
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onResetPassword(user.user_id)} data-testid="user-action-reset-password">
-          <KeyRound />
-          Reset password
-        </DropdownMenuItem>
+        {canManageUsers && (
+          <>
+            <DropdownMenuItem onClick={() => onUserClick(user.user_id, true)} data-testid="user-action-edit">
+              <Pencil />
+              Edit user
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onResetPassword(user.user_id)} data-testid="user-action-reset-password">
+              <KeyRound />
+              Reset password
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem
           onClick={() => void copyToClipboard(user.user_id, "User ID copied")}
           data-testid="user-action-copy"
@@ -72,11 +84,15 @@ function UserRowActions({ user, canViewUserUsage, onUserClick, onDeleteUser, onR
             View usage
           </DropdownMenuItem>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={() => onDeleteUser(user)} data-testid="user-action-delete">
-          <Trash2 />
-          Delete user
-        </DropdownMenuItem>
+        {canManageUsers && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => onDeleteUser(user)} data-testid="user-action-delete">
+              <Trash2 />
+              Delete user
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -85,6 +101,8 @@ function UserRowActions({ user, canViewUserUsage, onUserClick, onDeleteUser, onR
 export interface UsersTableColumnsDeps {
   possibleUIRoles: Record<string, Record<string, string>> | null;
   includeSelection: boolean;
+  canManageUsers: boolean;
+  customerRoleOf: (user: UserInfo) => string;
   canViewUserUsage: boolean;
   onUserClick: (userId: string, openInEditMode?: boolean) => void;
   onDeleteUser: (user: UserInfo) => void;
@@ -94,11 +112,14 @@ export interface UsersTableColumnsDeps {
 export const getUsersTableColumns = ({
   possibleUIRoles,
   includeSelection,
+  canManageUsers,
+  customerRoleOf,
   canViewUserUsage,
   onUserClick,
   onDeleteUser,
   onResetPassword,
 }: UsersTableColumnsDeps): ColumnDef<UserInfo>[] => {
+  const roleColumnTitle = canManageUsers ? "Global Proxy Role" : "Role";
   const baseColumns: ColumnDef<UserInfo>[] = [
     {
       id: "user_id",
@@ -153,13 +174,15 @@ export const getUsersTableColumns = ({
     {
       id: "user_role",
       accessorKey: "user_role",
-      meta: { title: "Global Proxy Role" },
-      header: ({ column }) => <DataTableSortHeader column={column} title="Global Proxy Role" variant="header-cycle" />,
+      meta: { title: roleColumnTitle },
+      header: ({ column }) => <DataTableSortHeader column={column} title={roleColumnTitle} variant="header-cycle" />,
       size: 160,
-      enableSorting: true,
+      enableSorting: canManageUsers,
       cell: ({ row }) => (
         <span className="text-sm">
-          {(row.original.user_role && possibleUIRoles?.[row.original.user_role]?.ui_label) || "-"}
+          {canManageUsers
+            ? (row.original.user_role && possibleUIRoles?.[row.original.user_role]?.ui_label) || "-"
+            : customerRoleOf(row.original)}
         </span>
       ),
     },
@@ -278,6 +301,7 @@ export const getUsersTableColumns = ({
         <div className="flex justify-end">
           <UserRowActions
             user={row.original}
+            canManageUsers={canManageUsers}
             canViewUserUsage={canViewUserUsage}
             onUserClick={onUserClick}
             onDeleteUser={onDeleteUser}

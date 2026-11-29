@@ -24,8 +24,14 @@ interface OnboardingProps {
   setIsInvitationLinkModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
   baseUrl: string;
   invitationLinkData: Pick<InvitationLink, "id" | "user_id" | "has_user_setup_sso"> | null;
-  modalType?: "invitation" | "resetPassword";
+  modalType?: "invitation" | "teammateInvitation" | "resetPassword";
 }
+
+const DESCRIPTIONS: Record<NonNullable<OnboardingProps["modalType"]>, string> = {
+  invitation: "Copy and send the generated link to onboard this user to the proxy.",
+  teammateInvitation: "Send this link to your teammate so they can set a password and join your organization.",
+  resetPassword: "Copy and send the generated link to the user to reset their password.",
+};
 
 export function buildOnboardingUrl({
   baseUrl,
@@ -62,7 +68,7 @@ export default function OnboardingModal({
 }: OnboardingProps) {
   const linkFieldId = useId();
   const copyButtonRef = useRef<HTMLButtonElement>(null);
-  const isInvitation = modalType === "invitation";
+  const isInvitation = modalType !== "resetPassword";
   const invitationUrl = getUiPageUrl(
     buildOnboardingUrl({
       baseUrl,
@@ -80,11 +86,7 @@ export default function OnboardingModal({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" initialFocus={copyButtonRef}>
         <DialogHeader>
           <DialogTitle>{isInvitation ? "Invitation Link" : "Reset Password Link"}</DialogTitle>
-          <DialogDescription>
-            {isInvitation
-              ? "Copy and send the generated link to onboard this user to the proxy."
-              : "Copy and send the generated link to the user to reset their password."}
-          </DialogDescription>
+          <DialogDescription>{DESCRIPTIONS[modalType]}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">

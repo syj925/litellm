@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -186,6 +186,49 @@ describe("ViewUserDashboard", () => {
     renderDashboard();
     expect(await screen.findByRole("button", { name: /\+ add user/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Invite teammate" })).not.toBeInTheDocument();
+  });
+
+  it("shows an org admin plain role names and only the row actions their routes allow", async () => {
+    const user = userEvent.setup();
+    mockUseOrganizations.mockReturnValue({
+      data: [
+        {
+          organization_id: "org-1",
+          organization_alias: "Acme",
+          members: [
+            { user_id: "admin-user-id", user_role: "org_admin" },
+            { user_id: "user-1", user_role: "org_admin" },
+            { user_id: "user-2", user_role: "internal_user" },
+          ],
+        },
+      ],
+    });
+    const userList = {
+      users: [
+        { ...makeUser("user-1", "coadmin@example.com"), user_role: "User" },
+        { ...makeUser("user-2", "member@example.com"), user_role: "User" },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 25,
+      total_pages: 1,
+    };
+    userListCall.mockResolvedValue(userList);
+
+    renderDashboard({ userRole: "Internal User" });
+
+    const coAdminRow = await screen.findByRole("row", { name: /coadmin@example.com/ });
+    expect(within(coAdminRow).getByText("Organization admin")).toBeInTheDocument();
+    const memberRow = screen.getByRole("row", { name: /member@example.com/ });
+    expect(within(memberRow).getByText("Member")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^Role/ })).toBeInTheDocument();
+    expect(screen.queryByText("Global Proxy Role")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("user-actions-user-2"));
+    expect(await screen.findByTestId("user-action-copy")).toBeInTheDocument();
+    expect(screen.queryByTestId("user-action-edit")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-action-delete")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-action-reset-password")).not.toBeInTheDocument();
   });
 
   it("keeps actions unavailable while the user list is loading", () => {

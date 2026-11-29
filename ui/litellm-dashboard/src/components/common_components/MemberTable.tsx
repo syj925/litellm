@@ -36,6 +36,7 @@ export interface MemberTableProps {
   onAddMember?: () => void;
   roleColumnTitle?: string;
   roleTooltip?: string;
+  roleLabel?: (role: string) => string;
   extraColumns?: MemberTableColumn[];
   showDeleteForMember?: (member: Member) => boolean;
   onResetSpend?: (member: Member) => void;
@@ -90,6 +91,7 @@ interface MemberColumnDeps {
   onDelete: (member: Member) => void;
   roleColumnTitle: string;
   roleTooltip?: string;
+  roleLabel?: (role: string) => string;
   extraColumns: MemberTableColumn[];
   showDeleteForMember?: (member: Member) => boolean;
   onResetSpend?: (member: Member) => void;
@@ -126,6 +128,7 @@ const buildColumns = ({
   onDelete,
   roleColumnTitle,
   roleTooltip,
+  roleLabel,
   extraColumns,
   showDeleteForMember,
   onResetSpend,
@@ -177,7 +180,11 @@ const buildColumns = ({
     cell: ({ row }) => (
       <span className="inline-flex items-center gap-2">
         {isAdminRole(row.original.role) ? <Crown className="size-3.5" /> : <User className="size-3.5" />}
-        <span className="capitalize">{row.original.role || "-"}</span>
+        {roleLabel === undefined ? (
+          <span className="capitalize">{row.original.role || "-"}</span>
+        ) : (
+          <span>{row.original.role ? roleLabel(row.original.role) : "-"}</span>
+        )}
       </span>
     ),
   },
@@ -225,6 +232,7 @@ export default function MemberTable({
   onAddMember,
   roleColumnTitle = "Role",
   roleTooltip,
+  roleLabel,
   extraColumns = [],
   showDeleteForMember,
   onResetSpend,
@@ -254,6 +262,7 @@ export default function MemberTable({
     onDelete,
     roleColumnTitle,
     roleTooltip,
+    roleLabel,
     extraColumns,
     showDeleteForMember,
     onResetSpend,
@@ -262,7 +271,7 @@ export default function MemberTable({
   const columns = buildColumns(columnDeps);
   const roleFilterItems = [
     { value: ALL_ROLES, label: "All Roles" },
-    ...memberRoleOptions(members).map((role) => ({ value: role, label: role })),
+    ...memberRoleOptions(members).map((role) => ({ value: role, label: roleLabel?.(role) ?? role })),
   ];
 
   const isNarrowed = globalFilter !== "" || columnFilters.length > 0;

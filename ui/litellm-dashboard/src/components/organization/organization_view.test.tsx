@@ -508,3 +508,51 @@ describe("organization detail tab in the URL (?org_tab=)", () => {
     expect(screen.getByText("No members found")).toBeInTheDocument();
   });
 });
+
+describe("what an org admin who is not a proxy admin sees", () => {
+  const renderAs = (isProxyAdmin: boolean, members: object[] = []) => {
+    mockUseOrganization.mockReturnValue({ data: { ...mockOrg, members }, isLoading: false } as unknown as ReturnType<
+      typeof useOrganization
+    >);
+    return renderWithProviders(
+      <OrganizationInfoView
+        organizationId="org_123"
+        onClose={() => {}}
+        accessToken="test-token"
+        is_org_admin={!isProxyAdmin}
+        is_proxy_admin={isProxyAdmin}
+        userModels={[]}
+      />,
+      { searchParams: "?org=org_123&org_tab=settings" },
+    );
+  };
+
+  test.each([
+    [false, false],
+    [true, true],
+  ])("the settings tab offers Edit Settings only to a proxy admin (proxy admin=%s)", (isProxyAdmin, offered) => {
+    renderAs(isProxyAdmin);
+
+    expect(screen.getByText("Organization Settings")).toBeInTheDocument();
+    expect(Boolean(screen.queryByRole("button", { name: /Edit Settings/i }))).toBe(offered);
+  });
+
+  test("the members table and its role filter use the customer role names", async () => {
+    const user = userEvent.setup();
+    renderAs(false, [
+      { user_id: "u-viewer", user_email: "viewer@example.com", user_role: "internal_user_viewer", spend: 0 },
+      { user_id: "u-admin", user_email: "owner@example.com", user_role: "org_admin", spend: 0 },
+    ]);
+
+    await user.click(screen.getByRole("tab", { name: "Members" }));
+    expect(within(screen.getByRole("row", { name: /viewer@example.com/ })).getByText("Viewer")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("row", { name: /owner@example.com/ })).getByText("Organization admin"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /filters/i }));
+    await user.click(screen.getByTestId("filter-role"));
+    expect(await screen.findByRole("option", { name: "Viewer" })).toBeInTheDocument();
+    expect(screen.queryByText(/internal_user_viewer/i)).not.toBeInTheDocument();
+  });
+});

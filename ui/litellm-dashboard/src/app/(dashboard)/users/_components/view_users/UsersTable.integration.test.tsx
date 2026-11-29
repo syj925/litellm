@@ -76,6 +76,8 @@ function Harness({
         isLoading={isLoading}
         possibleUIRoles={possibleUIRoles}
         teams={[]}
+        canManageUsers
+        customerRoleOf={() => "Member"}
         canViewUserUsage={canViewUserUsage}
         sorting={sorting}
         onSortingChange={(updater) => {

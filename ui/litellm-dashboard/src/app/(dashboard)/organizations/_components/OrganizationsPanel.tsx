@@ -1,4 +1,9 @@
-import { organizationKeys, useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import {
+  organizationKeys,
+  useOrganization,
+  useOrganizations,
+} from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useUserModels } from "@/app/(dashboard)/hooks/models/useModels";
 import OrganizationFilters, { FilterState } from "@/app/(dashboard)/organizations/OrganizationFilters";
 import { useQueryClient } from "@tanstack/react-query";
@@ -11,6 +16,7 @@ import { OrgCreateDialog } from "@/components/organization/org-create/OrgCreateD
 import OrganizationInfoView from "@/components/organization/organization_view";
 import { ORGANIZATION_TAB_URL_KEY, ORGANIZATION_TABS } from "@/components/organization/organizationTabs";
 import { Button } from "@/components/ui/button";
+import { isOrgAdminForAnyOrg } from "@/utils/roles";
 
 import OrganizationsTable from "./OrganizationsTable";
 import { organizationIdFilter, useOrganizationsTableState } from "./useOrganizationsTableState";
@@ -46,6 +52,10 @@ const OrganizationsPanel: React.FC<OrganizationsPanelProps> = ({ userRole, acces
     org_alias: filters.org_alias,
   });
   const { data: userModels = [] } = useUserModels();
+  const { userId } = useAuthorized();
+  const { data: selectedOrg } = useOrganization(selectedOrgId ?? undefined);
+  const administersSelectedOrg =
+    userRole === "Org Admin" || isOrgAdminForAnyOrg(selectedOrg ? [selectedOrg] : [], userId);
 
   const searchActive = Boolean(filters.org_id || filters.org_alias);
 
@@ -107,7 +117,7 @@ const OrganizationsPanel: React.FC<OrganizationsPanelProps> = ({ userRole, acces
           organizationId={selectedOrgId}
           onClose={() => void setOrganizationDetail(null)}
           accessToken={accessToken}
-          is_org_admin={true}
+          is_org_admin={administersSelectedOrg}
           is_proxy_admin={userRole === "Admin"}
           userModels={userModels}
         />

@@ -60,9 +60,10 @@ const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
 
 interface RenderPanelOptions {
   searchParams?: string;
+  userRole?: string;
 }
 
-const renderPanel = ({ searchParams = "" }: RenderPanelOptions = {}) => {
+const renderPanel = ({ searchParams = "", userRole = "Admin" }: RenderPanelOptions = {}) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -74,7 +75,7 @@ const renderPanel = ({ searchParams = "" }: RenderPanelOptions = {}) => {
   const tree = (currentSearchParams: string) => (
     <NuqsTestingAdapter searchParams={currentSearchParams} onUrlUpdate={handleUrlUpdate} hasMemory>
       <QueryClientProvider client={queryClient}>
-        <OrganizationsPanel userRole="Admin" accessToken={null} />
+        <OrganizationsPanel userRole={userRole} accessToken={null} />
       </QueryClientProvider>
     </NuqsTestingAdapter>
   );
@@ -255,5 +256,18 @@ describe("OrganizationsPanel - list filters in the URL", () => {
     expect(onUrlUpdate).toHaveBeenCalledTimes(1);
     expect(useOrganizationsSpy).toHaveBeenLastCalledWith({ org_id: "", org_alias: "" });
     expect(capturedTableProps?.searchActive).toBe(false);
+  });
+});
+
+describe("OrganizationsPanel - who may manage the opened organization", () => {
+  it.each([
+    ["Internal User", false],
+    ["Org Admin", true],
+  ])("passes is_org_admin from the viewer's role, not unconditionally (%s)", (userRole, isOrgAdmin) => {
+    renderPanel({ searchParams: "?org=org-from-url", userRole });
+
+    expect(mockOrgInfoView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ is_org_admin: isOrgAdmin, is_proxy_admin: false }),
+    );
   });
 });

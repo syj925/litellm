@@ -120,6 +120,19 @@ describe("InviteMemberModal", () => {
     expect(onInvited).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the customer to send the link to their teammate, without proxy wording", async () => {
+    fetchSpy.mockResolvedValue(inviteCreated());
+    const user = userEvent.setup();
+    renderModal([acme]);
+
+    await sendInvite(user, "teammate@example.com");
+
+    expect(
+      await screen.findByText("Send this link to your teammate so they can set a password and join your organization."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/proxy/i)).not.toBeInTheDocument();
+  });
+
   it("shows the server's reason when the invite is refused and keeps the form open", async () => {
     const reason = "This email already has an account and can't be invited";
     fetchSpy.mockResolvedValue(jsonResponse({ detail: { error: reason } }, 409));

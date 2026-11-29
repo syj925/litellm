@@ -33,6 +33,8 @@ interface UsersTableProps {
   isLoading: boolean;
   possibleUIRoles: Record<string, Record<string, string>> | null;
   teams: UsersTableTeamOption[] | null;
+  canManageUsers: boolean;
+  customerRoleOf: (user: UserInfo) => string;
   canViewUserUsage: boolean;
   sorting: SortingState;
   onSortingChange: OnChangeFn<SortingState>;
@@ -75,6 +77,8 @@ export function UsersTable({
   isLoading,
   possibleUIRoles,
   teams,
+  canManageUsers,
+  customerRoleOf,
   canViewUserUsage,
   sorting,
   onSortingChange,
@@ -97,13 +101,24 @@ export function UsersTable({
     const columnDeps = {
       possibleUIRoles,
       includeSelection: selectionEnabled,
+      canManageUsers,
+      customerRoleOf,
       canViewUserUsage,
       onUserClick,
       onDeleteUser,
       onResetPassword,
     };
     return getUsersTableColumns(columnDeps);
-  }, [possibleUIRoles, selectionEnabled, canViewUserUsage, onUserClick, onDeleteUser, onResetPassword]);
+  }, [
+    possibleUIRoles,
+    selectionEnabled,
+    canManageUsers,
+    customerRoleOf,
+    canViewUserUsage,
+    onUserClick,
+    onDeleteUser,
+    onResetPassword,
+  ]);
 
   const roleOptions = useMemo(
     () =>
@@ -191,15 +206,17 @@ export function UsersTable({
                     data-testid="users-filter-sso-id"
                   />
                 </DataTableFilterField>
-                <DataTableFilterField label="Role">
-                  <SearchSelect
-                    options={roleOptions}
-                    value={(get("user_role") as string) || undefined}
-                    onValueChange={(value) => set("user_role", value ?? undefined)}
-                    placeholder="Select a role…"
-                    emptyText="No roles found"
-                  />
-                </DataTableFilterField>
+                {canManageUsers && (
+                  <DataTableFilterField label="Role">
+                    <SearchSelect
+                      options={roleOptions}
+                      value={(get("user_role") as string) || undefined}
+                      onValueChange={(value) => set("user_role", value ?? undefined)}
+                      placeholder="Select a role…"
+                      emptyText="No roles found"
+                    />
+                  </DataTableFilterField>
+                )}
                 <DataTableFilterField label="Team">
                   <SearchSelect
                     options={teamOptions}
