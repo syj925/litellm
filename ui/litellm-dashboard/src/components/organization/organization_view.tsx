@@ -31,6 +31,7 @@ import { OrgSettingsForm } from "./org-settings/OrgSettingsForm";
 import { ORGANIZATION_TAB_URL_KEY, ORGANIZATION_TABS, type OrganizationTab } from "./organizationTabs";
 import { BudgetPeriodTooltip } from "@/components/shared/BudgetPeriodTooltip";
 import InviteMemberModal from "./InviteMemberModal";
+import { OrgDiscountCard } from "./OrgDiscountCard";
 
 interface OrganizationInfoProps {
   organizationId: string;
@@ -224,6 +225,12 @@ const OrganizationInfoView: React.FC<OrganizationInfoProps> = ({
                 </div>
               </CardContent>
             </Card>
+
+            <OrgDiscountCard
+              organizationId={orgData.organization_id}
+              discountMultiplier={orgData.discount_multiplier}
+              canEdit={is_proxy_admin}
+            />
 
             <Card>
               <CardContent>

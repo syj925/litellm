@@ -347,6 +347,7 @@ export interface Organization {
   users: any[] | null;
   members: any[] | null;
   object_permission?: ObjectPermission | null;
+  discount_multiplier?: number;
 }
 
 export interface CredentialItem {

@@ -17,6 +17,8 @@ import { cn } from "@/lib/cva.config";
 import { displayMode } from "@/lib/decisionModels";
 import { copyToClipboard } from "@/utils/dataUtils";
 
+import type { GroupPrice } from "@/components/channel_groups/channelGroupPricing";
+
 import { ModelCustomTags, type ModelCustomMetadataValue } from "./ModelCustomMetadata";
 import { formatModelModeLabel, ProviderLogo } from "./ModelHubProviders";
 import { getProviderLogoAndName } from "@/components/provider_info_helpers";
@@ -62,6 +64,18 @@ const formatTokens = (tokens: number) => {
   return tokens.toString();
 };
 
+const PriceLine = ({ cost, price }: { cost: number | undefined; price: GroupPrice | undefined }) => {
+  if (!cost) return <>-</>;
+  if (price === undefined) return <>{formatCost(cost)}</>;
+  return (
+    <>
+      {price.isLowestOfSeveral && "from "}
+      {formatCost(cost * price.multiplier)}
+      {price.multiplier !== 1 && <s className="ml-1 text-muted-foreground">{formatCost(cost)}</s>}
+    </>
+  );
+};
+
 interface ModelHubRowActionsProps {
   model: ModelHubData;
   onModelClick: (model: ModelHubData) => void;
@@ -94,15 +108,23 @@ function ModelHubRowActions({ model, onModelClick }: ModelHubRowActionsProps) {
   );
 }
 
+export interface ModelHubChannelGroups {
+  readonly prices: ReadonlyMap<string, GroupPrice> | null;
+  readonly groupNames: ReadonlyMap<string, readonly string[]>;
+}
+
 interface ModelHubTableColumnsDeps {
   onModelClick: (model: ModelHubData) => void;
   showProviderLogos?: boolean;
+  channelGroups?: ModelHubChannelGroups;
 }
 
 export const getModelHubTableColumns = ({
   onModelClick,
   showProviderLogos = false,
+  channelGroups,
 }: ModelHubTableColumnsDeps): ColumnDef<ModelHubData>[] => {
+  const priceFor = (model: ModelHubData): GroupPrice | undefined => channelGroups?.prices?.get(model.model_group);
   const columns: ColumnDef<ModelHubData>[] = [
     {
       id: "model_group",
@@ -215,10 +237,34 @@ export const getModelHubTableColumns = ({
         const model = row.original;
         return (
           <div className="flex flex-col gap-0.5 text-xs tabular-nums">
-            <span>{model.input_cost_per_token ? formatCost(model.input_cost_per_token) : "-"}</span>
-            <span className="text-muted-foreground">
-              {model.output_cost_per_token ? formatCost(model.output_cost_per_token) : "-"}
+            <span>
+              <PriceLine cost={model.input_cost_per_token} price={priceFor(model)} />
             </span>
+            <span className="text-muted-foreground">
+              <PriceLine cost={model.output_cost_per_token} price={priceFor(model)} />
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      id: "channel_groups",
+      meta: { title: "Groups", skeleton: "chips" },
+      header: "Groups",
+      size: 160,
+      enableSorting: false,
+      cell: ({ row }) => {
+        const names = channelGroups?.groupNames.get(row.original.model_group) ?? [];
+        if (names.length === 0) {
+          return <span className="text-xs text-muted-foreground">-</span>;
+        }
+        return (
+          <div className="flex flex-wrap gap-1">
+            {names.map((name) => (
+              <Badge key={name} variant="secondary">
+                {name}
+              </Badge>
+            ))}
           </div>
         );
       },
@@ -292,8 +338,10 @@ export const getModelHubTableColumns = ({
       ),
     },
   ];
-  return columns.filter(
-    (column) =>
-      !showProviderLogos || !["providers", "is_public_model_group", "custom_tags"].includes(String(column.id)),
-  );
+  return columns
+    .filter((column) => channelGroups !== undefined || column.id !== "channel_groups")
+    .filter(
+      (column) =>
+        !showProviderLogos || !["providers", "is_public_model_group", "custom_tags"].includes(String(column.id)),
+    );
 };

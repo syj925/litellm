@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/shared/DataTable";
-import { getModelHubTableColumns, ModelHubData } from "./ModelHubTableColumns";
+import { getModelHubTableColumns, type ModelHubChannelGroups, ModelHubData } from "./ModelHubTableColumns";
 
 const mockModel: ModelHubData = {
   model_group: "gpt-4o",
@@ -18,11 +18,16 @@ const mockModel: ModelHubData = {
   is_public_model_group: true,
 };
 
-function renderTable(data: ModelHubData[], onModelClick = vi.fn(), showProviderLogos = false) {
+function renderTable(
+  data: ModelHubData[],
+  onModelClick = vi.fn(),
+  showProviderLogos = false,
+  channelGroups?: ModelHubChannelGroups,
+) {
   render(
     <DataTable
       data={data}
-      columns={getModelHubTableColumns({ onModelClick, showProviderLogos })}
+      columns={getModelHubTableColumns({ onModelClick, showProviderLogos, channelGroups })}
       getRowId={(model, index) => model.model_group || String(index)}
       sortingMode="client"
       size="compact"
@@ -74,6 +79,45 @@ describe("getModelHubTableColumns", () => {
     expect(screen.getByRole("cell", { name: "128.0K / 16.4K" })).toHaveClass("text-right");
     expect(screen.getByRole("cell", { name: /\$2\.50/ })).toHaveClass("text-right");
     expect(screen.getByRole("cell", { name: "gpt-4o" })).not.toHaveClass("text-right");
+  });
+
+  describe("with channel groups", () => {
+    const groupNames = new Map([["gpt-4o", ["Claude 官转", "AWS Bedrock"]]]);
+
+    it("prices a customer's row at the group multiplier with the list price struck through", () => {
+      renderTable([mockModel], vi.fn(), false, {
+        prices: new Map([["gpt-4o", { multiplier: 0.9, isLowestOfSeveral: false }]]),
+        groupNames,
+      });
+
+      expect(screen.getByText("$2.25")).toBeInTheDocument();
+      expect(screen.getByText("$9.00")).toBeInTheDocument();
+      expect(screen.getByText("$2.50").tagName).toBe("S");
+      expect(screen.getByText("$10.00").tagName).toBe("S");
+    });
+
+    it("quotes the lowest price with 'from' when groups price the model differently", () => {
+      renderTable([mockModel], vi.fn(), false, {
+        prices: new Map([["gpt-4o", { multiplier: 0.8, isLowestOfSeveral: true }]]),
+        groupNames,
+      });
+
+      expect(screen.getByRole("cell", { name: /^from \$2\.00/ })).toBeInTheDocument();
+    });
+
+    it("keeps list prices for an admin and lists the groups that offer the model", () => {
+      renderTable([mockModel], vi.fn(), false, { prices: null, groupNames });
+
+      expect(screen.getByText("$2.50").tagName).not.toBe("S");
+      expect(screen.getByText("Claude 官转")).toBeInTheDocument();
+      expect(screen.getByText("AWS Bedrock")).toBeInTheDocument();
+    });
+
+    it("shows no Groups column when the proxy has no channel groups", () => {
+      renderTable([mockModel]);
+
+      expect(screen.queryByRole("columnheader", { name: "Groups" })).not.toBeInTheDocument();
+    });
   });
 
   it("shows each custom tag as a badge and a dash when the model has none", () => {

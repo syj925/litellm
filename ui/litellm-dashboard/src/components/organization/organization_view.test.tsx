@@ -42,6 +42,11 @@ vi.mock("@/app/(dashboard)/hooks/organizations/useOrganizations", () => ({
 
 const mockUseOrganization = vi.mocked(useOrganization);
 
+const mockSetDiscount = vi.fn();
+vi.mock("@/app/(dashboard)/hooks/organizations/useOrganizationDiscount", () => ({
+  useSetOrganizationDiscount: () => ({ mutate: mockSetDiscount, isPending: false }),
+}));
+
 // Mock noisy/heavy child components to keep this test focused on render
 vi.mock("../object_permissions_view", () => ({
   __esModule: true,
@@ -554,5 +559,60 @@ describe("what an org admin who is not a proxy admin sees", () => {
     await user.click(screen.getByTestId("filter-role"));
     expect(await screen.findByRole("option", { name: "Viewer" })).toBeInTheDocument();
     expect(screen.queryByText(/internal_user_viewer/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("organization discount", () => {
+  const renderOverview = (isOrgAdmin: boolean, isProxyAdmin: boolean) => {
+    mockUseOrganization.mockReturnValue({
+      data: { ...mockOrg, discount_multiplier: 0.9 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useOrganization>);
+    renderWithProviders(
+      <OrganizationInfoView
+        organizationId="org_123"
+        onClose={() => {}}
+        accessToken="test-token"
+        is_org_admin={isOrgAdmin}
+        is_proxy_admin={isProxyAdmin}
+        userModels={[]}
+      />,
+    );
+  };
+
+  beforeEach(() => mockSetDiscount.mockReset());
+
+  test("shows an organization admin the discount without a way to change it", () => {
+    renderOverview(true, false);
+
+    expect(screen.getByText("Discount ×0.90 (10% off)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit discount" })).not.toBeInTheDocument();
+  });
+
+  test("lets a proxy admin set a new discount", async () => {
+    const user = userEvent.setup();
+    renderOverview(false, true);
+
+    await user.click(screen.getByRole("button", { name: "Edit discount" }));
+    fireEvent.change(screen.getByLabelText("Discount multiplier"), { target: { value: "0.85" } });
+    expect(screen.getByText("Discount ×0.85 (15% off)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save discount" }));
+
+    expect(mockSetDiscount).toHaveBeenCalledWith(
+      { organizationId: "org_123", discountMultiplier: 0.85 },
+      expect.anything(),
+    );
+  });
+
+  test("refuses a discount outside the allowed range without calling the server", async () => {
+    const user = userEvent.setup();
+    renderOverview(false, true);
+
+    await user.click(screen.getByRole("button", { name: "Edit discount" }));
+    fireEvent.change(screen.getByLabelText("Discount multiplier"), { target: { value: "0" } });
+    await user.click(screen.getByRole("button", { name: "Save discount" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("greater than 0 and at most 10");
+    expect(mockSetDiscount).not.toHaveBeenCalled();
   });
 });

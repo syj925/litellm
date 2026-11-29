@@ -5,6 +5,9 @@ import MakeMCPPublicForm from "@/components/AIHub/forms/MakeMCPPublicForm";
 import MakeModelPublicForm from "@/components/AIHub/forms/MakeModelPublicForm";
 import { getMCPHubTableColumns, MCPServerData } from "@/components/AIHub/MCPHubTableColumns";
 import { getModelHubTableColumns, ModelHubData } from "@/components/AIHub/ModelHubTableColumns";
+import { useChannelGroupCatalog } from "@/app/(dashboard)/hooks/channelGroups/useChannelGroupCatalog";
+import { ModelHubGroupFilter } from "@/components/channel_groups/ModelHubGroupFilter";
+import { groupNamesByModel, modelGroupPrices } from "@/components/channel_groups/channelGroupPricing";
 import { modelUsageExample } from "@/components/AIHub/modelUsageExample";
 import UsefulLinksManagement from "@/components/AIHub/UsefulLinksManagement";
 import { getClaudeCodePluginsList } from "@/components/networking";
@@ -435,9 +438,33 @@ const ModelHubTable: React.FC<ModelHubTableProps> = ({
   const [agentSorting, setAgentSorting] = useState<SortingState>([{ id: "name", desc: false }]);
   const [mcpSorting, setMcpSorting] = useState<SortingState>([{ id: "server_name", desc: false }]);
 
+  const isCustomer = !isAdminRole(userRole || "");
+  const { data: channelGroupCatalog } = useChannelGroupCatalog();
+  const [selectedChannelGroupId, setSelectedChannelGroupId] = useState<string | null>(null);
+  const showChannelGroups = !isChat && (channelGroupCatalog?.groups.length ?? 0) > 0;
+  const channelGroupPrices = useMemo(
+    () => modelGroupPrices(channelGroupCatalog?.groups ?? [], selectedChannelGroupId),
+    [channelGroupCatalog, selectedChannelGroupId],
+  );
+  const channelGroupNames = useMemo(() => groupNamesByModel(channelGroupCatalog?.groups ?? []), [channelGroupCatalog]);
+  const visibleModels = useMemo(
+    () =>
+      showChannelGroups && selectedChannelGroupId !== null
+        ? filteredData.filter((model) => channelGroupPrices.has(model.model_group))
+        : filteredData,
+    [showChannelGroups, selectedChannelGroupId, filteredData, channelGroupPrices],
+  );
+
   const modelColumns = useMemo(
-    () => getModelHubTableColumns({ onModelClick: showModal, showProviderLogos: isChat }),
-    [showModal, isChat],
+    () =>
+      getModelHubTableColumns({
+        onModelClick: showModal,
+        showProviderLogos: isChat,
+        channelGroups: showChannelGroups
+          ? { prices: isCustomer ? channelGroupPrices : null, groupNames: channelGroupNames }
+          : undefined,
+      }),
+    [showModal, isChat, showChannelGroups, isCustomer, channelGroupPrices, channelGroupNames],
   );
   const agentColumns = useMemo(() => getAgentHubTableColumns({ onAgentClick: showAgentModal }), [showAgentModal]);
   const filteredAgentData = useMemo(
@@ -532,6 +559,19 @@ const ModelHubTable: React.FC<ModelHubTableProps> = ({
                     </div>
                   )}
 
+                  {showChannelGroups && channelGroupCatalog && (
+                    <ModelHubGroupFilter
+                      groups={channelGroupCatalog.groups}
+                      value={selectedChannelGroupId}
+                      onChange={setSelectedChannelGroupId}
+                      customerDiscount={
+                        isCustomer && channelGroupCatalog.discount_multiplier !== 1
+                          ? channelGroupCatalog.discount_multiplier
+                          : null
+                      }
+                    />
+                  )}
+
                   {/* Filters */}
                   <ModelFilters
                     variant={variant}
@@ -547,7 +587,7 @@ const ModelHubTable: React.FC<ModelHubTableProps> = ({
 
                   {/* Model Table */}
                   <DataTable
-                    data={filteredData}
+                    data={visibleModels}
                     paginationMode="client"
                     columns={modelColumns}
                     getRowId={(model, index) => model.model_group || String(index)}
@@ -566,7 +606,7 @@ const ModelHubTable: React.FC<ModelHubTableProps> = ({
                 {!isChat && (
                   <div className="mt-4 text-center space-y-2">
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredData.length} of {modelHubData?.length || 0} models
+                      Showing {visibleModels.length} of {modelHubData?.length || 0} models
                     </p>
                   </div>
                 )}
