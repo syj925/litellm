@@ -54,6 +54,16 @@ describe("CreatedKeyDisplay", () => {
     expect(screen.getByText("sk-test-123")).toBeInTheDocument();
   });
 
+  it("labels the new key as an API key and copies it from the Copy API key button", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<CreatedKeyDisplay apiKey="sk-test-123" />);
+
+    expect(screen.getByText("API key")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy API key" }));
+
+    expect(mockCopy).toHaveBeenCalledWith("sk-test-123");
+  });
+
   it("should theme the key box with tokens instead of a hardcoded light background", () => {
     render(<CreatedKeyDisplay apiKey="sk-test-123" />);
 
@@ -70,14 +80,14 @@ describe("CreatedKeyDisplay", () => {
 
   it("should show the copy button with initial label", () => {
     render(<CreatedKeyDisplay apiKey="sk-test-123" />);
-    expect(screen.getByRole("button", { name: /copy virtual key/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /copy api key/i })).toBeInTheDocument();
   });
 
   it("should change button text to Copied after clicking copy", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<CreatedKeyDisplay apiKey="sk-test-123" />);
 
-    await user.click(screen.getByRole("button", { name: /copy virtual key/i }));
+    await user.click(screen.getByRole("button", { name: /copy api key/i }));
 
     expect(screen.getByRole("button", { name: /copied/i })).toBeInTheDocument();
   });
@@ -86,7 +96,7 @@ describe("CreatedKeyDisplay", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<CreatedKeyDisplay apiKey="sk-test-123" />);
 
-    await user.click(screen.getByRole("button", { name: /copy virtual key/i }));
+    await user.click(screen.getByRole("button", { name: /copy api key/i }));
 
     expect(toast.success).toHaveBeenCalledWith("Key copied to clipboard");
   });
@@ -95,14 +105,14 @@ describe("CreatedKeyDisplay", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<CreatedKeyDisplay apiKey="sk-test-123" />);
 
-    await user.click(screen.getByRole("button", { name: /copy virtual key/i }));
+    await user.click(screen.getByRole("button", { name: /copy api key/i }));
     expect(screen.getByRole("button", { name: /copied/i })).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(2000);
     });
 
-    expect(screen.getByRole("button", { name: /copy virtual key/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /copy api key/i })).toBeInTheDocument();
   });
 
   it("shows the gateway URL without its trailing slash and copies it", async () => {

@@ -42,13 +42,14 @@ export async function readDashboardSession(page: Page): Promise<{
 }
 
 export async function expectUnrestrictedDashboard(page: Page): Promise<void> {
-  const virtualKeys = page.getByRole("complementary").getByRole("link", { name: "Virtual Keys", exact: true });
-  await expect(virtualKeys).toBeVisible({ timeout: 30_000 });
+  const keysPageName = /^(Virtual Keys|API Keys)$/;
+  const keysLink = page.getByRole("complementary").getByRole("link", { name: keysPageName });
+  await expect(keysLink).toBeVisible({ timeout: 30_000 });
   const session = await readDashboardSession(page);
   expect(session.password_reset_required === true, "login must not require a password reset").toBe(false);
-  await virtualKeys.click();
+  await keysLink.click();
   await expect(page).toHaveURL(/\/ui\/api-keys\/?$/);
-  await expect(page.getByRole("main").getByRole("heading", { name: "Virtual Keys", exact: true })).toBeVisible({
+  await expect(page.getByRole("main").getByRole("heading", { name: keysPageName })).toBeVisible({
     timeout: 30_000,
   });
   const info = await page.request.get(endpoint("/user/info"), {

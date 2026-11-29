@@ -258,6 +258,15 @@ describe("HomePage", () => {
       expect(blogFetches()).toHaveLength(0);
     });
 
+    it("offers Create API key, in the API key wording of their navigation, linked to the key creation flow", async () => {
+      renderHome();
+      expect(await screen.findByRole("link", { name: "Create API key" })).toHaveAttribute(
+        "href",
+        expect.stringMatching(/\/api-keys\?create=true$/),
+      );
+      expect(screen.queryByRole("link", { name: /virtual key/i })).not.toBeInTheDocument();
+    });
+
     it("shows the organization's spend and budget when the user has no budget of their own", async () => {
       network.organizations.mockResolvedValue([budgetedOrganization]);
       renderHome();

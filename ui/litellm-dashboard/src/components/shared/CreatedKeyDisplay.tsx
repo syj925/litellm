@@ -67,13 +67,13 @@ const CreatedKeyDisplay: React.FC<CreatedKeyDisplayProps> = ({ apiKey }) => {
         need to generate a new one.
       </p>
 
-      <p className="text-sm text-muted-foreground mt-3 mb-1">Virtual Key:</p>
+      <p className="text-sm text-muted-foreground mt-3 mb-1">API key</p>
       <div className="bg-muted rounded-md p-2.5 mb-2.5">
         <pre className="m-0 whitespace-normal break-words text-foreground">{apiKey}</pre>
       </div>
 
       <CopyToClipboard text={apiKey} onCopy={handleCopy}>
-        <Button className="mt-3">{copied ? "Copied!" : "Copy Virtual Key"}</Button>
+        <Button className="mt-3">{copied ? "Copied!" : "Copy API key"}</Button>
       </CopyToClipboard>
 
       <p className="text-sm text-muted-foreground mt-4 mb-1">Gateway URL:</p>

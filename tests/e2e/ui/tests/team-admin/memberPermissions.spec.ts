@@ -128,7 +128,7 @@ test.describe("Team Admin - Member permissions", () => {
       await memberPage.keyboard.press("Escape");
 
       await memberPage.getByRole("button", { name: "Create Key", exact: true }).click();
-      const saveDialog = memberPage.getByRole("dialog", { name: "Save your Key" });
+      const saveDialog = memberPage.getByRole("dialog", { name: "Save your API key" });
       await expect(saveDialog).toBeVisible({ timeout: 15_000 });
       const apiKey = (await saveDialog.locator("pre").filter({ hasText: /^sk-/ }).innerText()).trim();
       expect(apiKey).toMatch(/^sk-/);

@@ -131,7 +131,7 @@ test("project creation and explicit detachment preserve saved scope and restore 
       },
     ]);
     await expect(
-      page.getByText("Save your Key", { exact: true }),
+      page.getByText("Save your API key", { exact: true }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     const chat = (model: string) =>

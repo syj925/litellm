@@ -1228,7 +1228,7 @@ describe("CreateKey", () => {
       await submit();
       await createdPayload();
 
-      expect(await screen.findByText("Save your Key")).toBeInTheDocument();
+      expect(await screen.findByText("Save your API key")).toBeInTheDocument();
     });
 
     it("replaces the create form with the created key and confirms it with a single toast", async () => {
@@ -1236,22 +1236,22 @@ describe("CreateKey", () => {
       await nameTheKey();
       await submit();
 
-      expect(await screen.findByRole("dialog", { name: "Save your Key" })).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: "Save your API key" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Create New Key", hidden: true })).not.toBeInTheDocument();
       const toastsShown = [toast.success, toast.info, toast.warning, toast.error, toast.fromError].flatMap(
         (show) => vi.mocked(show).mock.calls,
       );
-      expect(toastsShown).toStrictEqual([["Virtual Key Created"]]);
+      expect(toastsShown).toStrictEqual([["API key created"]]);
     });
 
     it("opens a fresh create form after the created key is dismissed", async () => {
       await openModal();
       await nameTheKey();
       await submit();
-      await screen.findByRole("dialog", { name: "Save your Key" });
+      await screen.findByRole("dialog", { name: "Save your API key" });
 
       await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Save your Key" })).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Save your API key" })).not.toBeInTheDocument());
       await userEvent.click(screen.getByTestId("create-key-button"));
 
       expect(await screen.findByRole("dialog", { name: "Create New Key" })).toBeInTheDocument();
@@ -1293,7 +1293,7 @@ describe("CreateKey", () => {
       await submit();
       await createdPayload();
 
-      expect(await screen.findByRole("dialog", { name: "Save your Key" })).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: "Save your API key" })).toBeInTheDocument();
     });
   });
 

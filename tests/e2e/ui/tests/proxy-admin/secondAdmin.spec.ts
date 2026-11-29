@@ -68,8 +68,8 @@ test.describe("Second proxy admin", () => {
 
       await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-      await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
-      const apiKey = (await page.getByRole("dialog", { name: "Save your Key" }).locator("pre").filter({ hasText: /^sk-/ }).innerText()).trim();
+      await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
+      const apiKey = (await page.getByRole("dialog", { name: "Save your API key" }).locator("pre").filter({ hasText: /^sk-/ }).innerText()).trim();
       expect(apiKey).toMatch(/^sk-/);
       await page.keyboard.press("Escape");
 

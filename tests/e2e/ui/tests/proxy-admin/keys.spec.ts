@@ -66,8 +66,8 @@ test.describe("Proxy Admin - Keys", () => {
     // Submit
     await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-    // Success shows "Save your Key" in a second dialog
-    await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
+    // Success shows "Save your API key" in a second dialog
+    await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Escape");
 
     // Verify the new key appears in the table
@@ -223,7 +223,7 @@ test.describe("Proxy Admin - Keys", () => {
 
     await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-    await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Escape");
 
     await expect(page.getByText(keyName)).toBeVisible({ timeout: 10_000 });
@@ -248,13 +248,13 @@ test.describe("Proxy Admin - Keys", () => {
 
     await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-    await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
 
     // Grab the new key from the success modal (rendered inside a <pre>) and
     // verify it can call /chat/completions for the model it was scoped to.
     // The mock LLM server (fixtures/mock_llm_server/server.py) replies with
     // a fixed "This is a mock response." body.
-    const apiKey = (await page.getByRole("dialog", { name: "Save your Key" }).locator("pre").filter({ hasText: /^sk-/ }).innerText()).trim();
+    const apiKey = (await page.getByRole("dialog", { name: "Save your API key" }).locator("pre").filter({ hasText: /^sk-/ }).innerText()).trim();
     expect(apiKey).toMatch(/^sk-/);
 
     const response = await page.request.post("/chat/completions", {

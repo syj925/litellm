@@ -74,7 +74,7 @@ export default function HomePage() {
           <PageHeaderControls>
             <Button render={<a href={uiHref("api-keys?create=true")} />}>
               <Plus />
-              Create New Virtual Key
+              {isOperator ? "Create New Virtual Key" : "Create API key"}
             </Button>
           </PageHeaderControls>
         )}

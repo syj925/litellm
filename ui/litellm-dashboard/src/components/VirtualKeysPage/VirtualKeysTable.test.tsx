@@ -9,6 +9,7 @@ import { KeyResponse, Team } from "../key_team_helpers/key_list";
 import { useKeyInfo } from "@/app/(dashboard)/hooks/keys/useKeyInfo";
 import { KeysResponse, useKeys } from "@/app/(dashboard)/hooks/keys/useKeys";
 import useTeams from "@/app/(dashboard)/hooks/useTeams";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { regenerateKeyCall, teamInfoCall } from "../networking";
 
 // Resolve debounced values synchronously so an applied filter lands in the useKeys query within the test tick.
@@ -33,15 +34,16 @@ vi.mock("../networking", async (importOriginal) => ({
   teamInfoCall: vi.fn(),
 }));
 
-vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
-  default: vi.fn(() => ({
+vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({ default: vi.fn() }));
+
+const session = (userRole: string) =>
+  ({
     accessToken: "test-token",
     userId: "test-user",
-    userRole: "Admin",
+    userRole,
     premiumUser: true,
     token: "test-token",
-  })),
-}));
+  }) as unknown as ReturnType<typeof useAuthorized>;
 
 vi.mock("@/app/(dashboard)/hooks/teams/useTeams", () => ({
   teamKeys: { all: ["teams"] },
@@ -198,6 +200,7 @@ const lastHistoryMode = (onUrlUpdate: Mock<OnUrlUpdateFunction>) => onUrlUpdate.
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(teamInfoCall).mockReset();
+  vi.mocked(useAuthorized).mockReturnValue(session("Admin"));
   localStorage.clear();
 
   mockUseKeys.mockReturnValue(keysResult([mockKey]));
@@ -225,6 +228,14 @@ it("shows the Budget Reset column by default", async () => {
   await waitFor(() => {
     expect(screen.getByText("Budget Reset")).toBeInTheDocument();
   });
+});
+
+it("titles the page API Keys for a customer, matching their navigation, and Virtual Keys for an admin", () => {
+  vi.mocked(useAuthorized).mockReturnValue(session("Internal User"));
+  renderWithProviders(<VirtualKeysTable />);
+
+  expect(screen.getByRole("heading", { name: "API Keys" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Virtual Keys" })).not.toBeInTheDocument();
 });
 
 it("left-anchors the create-key CTA below the title, between the header and the table toolbar", () => {
