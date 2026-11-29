@@ -11,6 +11,7 @@ import { parseTeamAdminEditableFields } from "@/components/team/teamAdminEditAcc
 import { formatNumberWithCommas } from "@/utils/dataUtils";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { UiLoadingSpinner } from "@/components/ui/ui-loading-spinner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -474,9 +475,6 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
         );
       }
 
-      toast.info("Making API Call");
-      setIsModalVisible(true);
-
       if (built.kind === "agent_not_selected") {
         toast.fromError("Please select an agent");
         return;
@@ -759,7 +757,7 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
           + Create New Key
         </Button>
       )}
-      <Dialog open={isModalVisible} onOpenChange={(open) => !open && handleCancel()}>
+      <Dialog open={isModalVisible && apiKey === null} onOpenChange={(open) => !open && handleCancel()}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[1000px]">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold text-foreground">Create New Key</DialogTitle>
@@ -1892,7 +1890,8 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
               )}
 
               <div style={{ textAlign: "right", marginTop: "10px" }}>
-                <Button type="submit" disabled={isFormDisabled}>
+                <Button type="submit" disabled={isFormDisabled || form.formState.isSubmitting}>
+                  {form.formState.isSubmitting && <UiLoadingSpinner className="size-4" aria-hidden />}
                   Create Key
                 </Button>
               </div>

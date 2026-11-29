@@ -89,10 +89,12 @@ export default function OnboardingModal({
           <DialogDescription>{DESCRIPTIONS[modalType]}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">User ID</p>
-            <p className="font-mono text-sm break-all">{invitationLinkData?.user_id}</p>
-          </div>
+          {modalType !== "teammateInvitation" && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs text-muted-foreground">User ID</p>
+              <p className="font-mono text-sm break-all">{invitationLinkData?.user_id}</p>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={linkFieldId} className="text-xs font-normal text-muted-foreground">
               {isInvitation ? "Invitation link" : "Reset password link"}

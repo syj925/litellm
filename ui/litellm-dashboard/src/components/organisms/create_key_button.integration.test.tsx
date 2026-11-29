@@ -242,7 +242,7 @@ describe("CreateKey", () => {
       .mockClear()
       .mockResolvedValue({ key: "sk-service-account", soft_budget: null });
     vi.mocked(userFilterUICall).mockClear().mockResolvedValue([]);
-    vi.mocked(toast.fromError).mockClear();
+    Object.values(toast).forEach((show) => vi.mocked(show).mockClear());
     vi.mocked(modelAvailableCall)
       .mockClear()
       .mockResolvedValue({ data: [{ id: "gpt-4" }] });
@@ -1229,6 +1229,29 @@ describe("CreateKey", () => {
       await createdPayload();
 
       expect(await screen.findByText("Save your Key")).toBeInTheDocument();
+    });
+
+    it("replaces the create form with the created key and confirms it with a single toast", async () => {
+      await openModal();
+      await nameTheKey();
+      await submit();
+
+      expect(await screen.findByRole("dialog", { name: "Save your Key" })).toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Create New Key", hidden: true })).not.toBeInTheDocument();
+      const toastsShown = [toast.success, toast.info, toast.warning, toast.error, toast.fromError].flatMap(
+        (show) => vi.mocked(show).mock.calls,
+      );
+      expect(toastsShown).toStrictEqual([["Virtual Key Created"]]);
+    });
+
+    it("keeps Create Key disabled while the create request is in flight", async () => {
+      vi.mocked(keyCreateCall).mockReturnValue(new Promise(() => {}));
+      await openModal();
+      await nameTheKey();
+      await submit();
+      await createdPayload();
+
+      expect(screen.getByRole("button", { name: /^create key$/i })).toBeDisabled();
     });
 
     it("rejects a duplicate alias within the same team without calling the API", async () => {

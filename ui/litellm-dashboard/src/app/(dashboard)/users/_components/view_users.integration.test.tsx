@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/http/client";
 import { renderWithProviders } from "../../../../../tests/test-utils";
 import ViewUserDashboard from "./view_users";
 
@@ -166,6 +167,26 @@ describe("ViewUserDashboard", () => {
     expect(screen.queryByTestId("toggle-user-selection")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /\+ add user/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /\+ bulk invite users/i })).not.toBeInTheDocument();
+  });
+
+  it.each([403, 401])(
+    "tells a member who cannot list users that they lack access instead of showing an empty list (%s)",
+    async (status) => {
+      userListCall.mockRejectedValue(new ApiError("Not allowed to list users", status, null));
+      renderDashboard({ userRole: "Internal User" });
+
+      expect(await screen.findByRole("heading", { name: "You don't have access to users" })).toBeInTheDocument();
+      expect(screen.queryByText(/No users found/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not blame access for a list request that fails for another reason", async () => {
+    userListCall.mockRejectedValue(new ApiError("Database unavailable", 500, null));
+    renderDashboard({ userRole: "Internal User" });
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "You don't have access to users" })).not.toBeInTheDocument();
   });
 
   it("offers Invite teammate to an org admin who is not a proxy admin, and only to them", async () => {

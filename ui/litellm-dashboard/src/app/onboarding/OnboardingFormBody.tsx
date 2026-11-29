@@ -1,12 +1,12 @@
 import React from "react";
 import { CircleAlert } from "lucide-react";
 import { z } from "zod";
+import { AuthCard } from "@/app/login/AuthCard";
 import { Alert, AlertTitle } from "@/components/shared/Alert";
 import { PasswordInput } from "@/components/shared/PasswordInput";
 import { Field, FieldLabel, FieldGroup } from "@/components/ui/field";
 import { FormField } from "@/components/shared/form/FormField";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { UiLoadingSpinner } from "@/components/ui/ui-loading-spinner";
 import { useZodForm } from "@/lib/forms/useZodForm";
@@ -28,6 +28,21 @@ const onboardingSchema = z.object({
 
 type OnboardingFormValues = z.infer<typeof onboardingSchema>;
 
+const COPY = {
+  signup: {
+    heading: "Set your password",
+    intro: "Set a password to finish setting up your account.",
+    passwordHint: "Create a password for your account",
+    submit: "Set password and continue",
+  },
+  reset_password: {
+    heading: "Reset your password",
+    intro: "Choose a new password for your account.",
+    passwordHint: "Enter your new password",
+    submit: "Reset password and continue",
+  },
+} as const;
+
 export function OnboardingFormBody({
   variant,
   userEmail,
@@ -38,57 +53,54 @@ export function OnboardingFormBody({
 }: OnboardingFormBodyProps) {
   const form = useZodForm(onboardingSchema, { defaultValues: { password: "" } });
   const emailFieldId = React.useId();
-  const isResetPassword = variant === "reset_password";
-  const actionLabel = isResetPassword ? "Reset Password" : "Sign Up";
-  const defaultPasswordHint = isResetPassword ? "Enter your new password" : "Create a password for your account";
+  const copy = COPY[variant];
 
   const handleSubmit = (values: OnboardingFormValues) => onSubmit({ password: values.password });
 
   return (
-    <div className="mx-auto w-full max-w-md mt-10">
-      <Card>
-        <CardContent>
-          <h5 className="text-center mb-5 text-base font-semibold text-foreground">🚅 LiteLLM</h5>
-          <h3 className="text-2xl font-semibold text-foreground">{actionLabel}</h3>
-          <p className="text-sm text-foreground">
-            {isResetPassword
-              ? "Choose a new password for your account."
-              : "Set a password to finish setting up your account."}
-          </p>
+    <AuthCard>
+      <div className="text-center">
+        <h3 className="text-2xl font-semibold text-foreground">{copy.heading}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{copy.intro}</p>
+      </div>
 
-          <form className="mt-10 mb-5" onSubmit={form.handleSubmit(handleSubmit)}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={emailFieldId}>Email Address</FieldLabel>
-                <Input id={emailFieldId} type="email" value={userEmail} readOnly disabled />
-              </Field>
+      {claimError && (
+        <Alert variant="error">
+          <CircleAlert />
+          <AlertTitle>{claimError}</AlertTitle>
+        </Alert>
+      )}
 
-              <FormField
-                control={form.control}
-                name="password"
-                label="Password"
-                description={passwordPolicy ? describePasswordPolicy(passwordPolicy) : defaultPasswordHint}
-              >
-                {({ ref, ...field }) => <PasswordInput {...field} ref={ref} />}
-              </FormField>
-            </FieldGroup>
+      <form onSubmit={form.handleSubmit(handleSubmit)}>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={emailFieldId}>Email Address</FieldLabel>
+            <Input id={emailFieldId} type="email" value={userEmail} readOnly disabled className="h-10 rounded-md" />
+          </Field>
 
-            {claimError && (
-              <Alert variant="error" className="mt-6 mb-4">
-                <CircleAlert />
-                <AlertTitle>{claimError}</AlertTitle>
-              </Alert>
+          <FormField
+            control={form.control}
+            name="password"
+            label="Password"
+            description={passwordPolicy ? describePasswordPolicy(passwordPolicy) : copy.passwordHint}
+          >
+            {({ ref, ...field }) => (
+              <PasswordInput
+                {...field}
+                ref={ref}
+                autoComplete="new-password"
+                disabled={isPending}
+                groupClassName="h-10"
+              />
             )}
+          </FormField>
 
-            <div className="mt-10">
-              <Button type="submit" variant="outline" disabled={isPending}>
-                {isPending && <UiLoadingSpinner className="size-4" role="img" aria-label="loading" />}
-                {actionLabel}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+          <Button type="submit" size="lg" disabled={isPending} className="w-full">
+            {isPending && <UiLoadingSpinner className="size-4" role="img" aria-label="loading" />}
+            {copy.submit}
+          </Button>
+        </FieldGroup>
+      </form>
+    </AuthCard>
   );
 }

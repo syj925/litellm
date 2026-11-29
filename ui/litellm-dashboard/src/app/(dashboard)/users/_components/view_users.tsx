@@ -20,6 +20,7 @@ import { InviteTeammateButton } from "@/components/organization/InviteMemberModa
 import { DEBOUNCE_WAIT_MS } from "@/utils/debounceConstants";
 import { all_admin_roles, isAdminRole, isProxyAdminRole, orgMembershipRoleLabel } from "@/utils/roles";
 import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import { ApiError } from "@/lib/http/client";
 import { useDebouncedValue } from "@tanstack/react-pacer/debouncer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -36,6 +37,7 @@ import { DefaultUserSettingsForm } from "./default-user-settings/DefaultUserSett
 import { UsersTable } from "./view_users/UsersTable";
 import UserInfoView from "./view_users/user_info_view";
 import { UserInfo } from "@/components/networking";
+import { ShieldAlert } from "lucide-react";
 
 interface ViewUserDashboardProps {
   accessToken: string | null;
@@ -51,6 +53,26 @@ const DEFAULT_PAGE_SIZE = 25;
 const DEFAULT_SORT_BY = "created_at";
 
 const DEFAULT_SORTING: SortingState = [{ id: DEFAULT_SORT_BY, desc: true }];
+
+const isAccessRefused = (error: Error | null): boolean =>
+  error instanceof ApiError && (error.status === 401 || error.status === 403);
+
+function UsersNoAccess() {
+  return (
+    <div className="w-full p-8">
+      <div className="flex flex-col items-center gap-1 py-12">
+        <div className="mb-1 flex size-10 items-center justify-center rounded-lg bg-muted">
+          <ShieldAlert className="size-5 text-muted-foreground" />
+        </div>
+        <h2 className="text-sm font-medium text-foreground">You don&apos;t have access to users</h2>
+        <p className="max-w-prose text-center text-sm text-muted-foreground">
+          Only organization admins can view and invite the members of an organization. Ask your organization admin if
+          you need access.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
   accessToken,
@@ -305,6 +327,10 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
         startInEditMode={openInEditMode}
       />
     );
+  }
+
+  if (isAccessRefused(userListQuery.error)) {
+    return <UsersNoAccess />;
   }
 
   const usersTable = (

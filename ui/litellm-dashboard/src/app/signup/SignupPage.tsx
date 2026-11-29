@@ -70,17 +70,28 @@ function SignupUnavailable() {
   );
 }
 
+function EmailTakenError() {
+  return (
+    <Alert variant="error">
+      <CircleAlert />
+      <AlertTitle>An account with this email already exists.</AlertTitle>
+      <AlertDescription>
+        <a href={signInHref()} className="font-medium text-primary underline-offset-4 hover:underline">
+          Sign in instead
+        </a>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function SignupError({ error }: { error: Error }) {
-  const emailTaken = error instanceof ApiError && error.status === 409;
+  if (error instanceof ApiError && error.status === 409) {
+    return <EmailTakenError />;
+  }
   return (
     <Alert variant="error">
       <CircleAlert />
       <AlertTitle>{error.message}</AlertTitle>
-      {emailTaken && (
-        <AlertDescription>
-          <SignInLink />
-        </AlertDescription>
-      )}
     </Alert>
   );
 }

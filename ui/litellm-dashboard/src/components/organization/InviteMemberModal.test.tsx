@@ -116,7 +116,7 @@ describe("InviteMemberModal", () => {
 
     const link = await screen.findByRole("textbox", { name: "Invitation link" });
     expect(link).toHaveValue("https://gateway.example.test/llm/ui/onboarding?invitation_id=inv-42");
-    expect(screen.getByText("new-user-1")).toBeInTheDocument();
+    expect(screen.queryByText("new-user-1")).not.toBeInTheDocument();
     expect(onInvited).toHaveBeenCalledTimes(1);
   });
 

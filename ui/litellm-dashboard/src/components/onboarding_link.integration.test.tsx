@@ -16,7 +16,7 @@ const invitation: InvitationLink = {
   has_user_setup_sso: false,
 };
 
-const renderModal = (modalType: "invitation" | "resetPassword", setVisible = vi.fn()) =>
+const renderModal = (modalType: "invitation" | "teammateInvitation" | "resetPassword", setVisible = vi.fn()) =>
   render(
     <OnboardingModal
       isInvitationLinkModalVisible
@@ -43,6 +43,22 @@ describe("OnboardingModal", () => {
     const field = screen.getByRole("textbox", { name: "Invitation link" });
     expect(field).toHaveValue("http://localhost:4000/ui/onboarding?invitation_id=inv-123");
     expect(field).toHaveAttribute("readonly");
+  });
+
+  it("shows the internal user ID on an admin invitation", () => {
+    renderModal("invitation");
+
+    expect(screen.getByText("user-abc")).toBeInTheDocument();
+  });
+
+  it("hides the internal user ID from a teammate invitation but still gives the link", () => {
+    renderModal("teammateInvitation");
+
+    expect(screen.queryByText("user-abc")).not.toBeInTheDocument();
+    expect(screen.queryByText("User ID")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Invitation link" })).toHaveValue(
+      "http://localhost:4000/ui/onboarding?invitation_id=inv-123",
+    );
   });
 
   it("focuses the copy button on open so the link field shows the start of the URL", async () => {

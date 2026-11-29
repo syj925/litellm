@@ -133,9 +133,8 @@ describe("SignupPage", () => {
     );
   });
 
-  it("shows the server message and a sign-in link when the email is taken", async () => {
-    const message = "An account with this email already exists. Sign in instead.";
-    fetchSpy.mockResolvedValue(proxyError(message, 409));
+  it("says the email is taken and offers sign-in exactly once when the email is taken", async () => {
+    fetchSpy.mockResolvedValue(proxyError("An account with this email already exists. Sign in instead.", 409));
     const user = userEvent.setup();
     renderPage();
 
@@ -143,8 +142,9 @@ describe("SignupPage", () => {
     await submit(user);
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/ui/login/");
+    expect(alert).toHaveTextContent("An account with this email already exists.");
+    expect(alert.textContent?.match(/sign in/gi)).toHaveLength(1);
+    expect(within(alert).getByRole("link", { name: "Sign in instead" })).toHaveAttribute("href", "/ui/login/");
     expect(storeLoginToken).not.toHaveBeenCalled();
   });
 

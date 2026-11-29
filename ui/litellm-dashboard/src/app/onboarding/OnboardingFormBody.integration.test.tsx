@@ -21,7 +21,7 @@ describe("OnboardingFormBody submit payload", () => {
     render(<OnboardingFormBody {...defaultProps} onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
-    await user.click(screen.getByRole("button", { name: "Sign Up" }));
+    await user.click(screen.getByRole("button", { name: "Set password and continue" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toStrictEqual({ password: "hunter2" });
@@ -43,7 +43,7 @@ describe("OnboardingFormBody submit payload", () => {
     const onSubmit = vi.fn();
     render(<OnboardingFormBody {...defaultProps} onSubmit={onSubmit} />);
 
-    await user.click(screen.getByRole("button", { name: "Sign Up" }));
+    await user.click(screen.getByRole("button", { name: "Set password and continue" }));
 
     await waitFor(() => expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true"));
     expect(screen.getByText("Create a password for your account")).toBeInTheDocument();

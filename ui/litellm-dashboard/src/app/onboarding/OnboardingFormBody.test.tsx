@@ -17,14 +17,14 @@ describe("OnboardingFormBody", () => {
     vi.clearAllMocks();
   });
 
-  it("should show 'Sign Up' heading for signup variant", () => {
-    render(<OnboardingFormBody {...defaultProps} />);
-    expect(screen.getByRole("heading", { name: "Sign Up" })).toBeInTheDocument();
-  });
-
-  it("should show 'Reset Password' heading for reset_password variant", () => {
-    render(<OnboardingFormBody {...defaultProps} variant="reset_password" />);
-    expect(screen.getByRole("heading", { name: "Reset Password" })).toBeInTheDocument();
+  it.each([
+    ["signup", "Set your password", "Set password and continue"],
+    ["reset_password", "Reset your password", "Reset password and continue"],
+  ] as const)("asks the %s invitee to %s and submits with one clear action", (variant, heading, submit) => {
+    render(<OnboardingFormBody {...defaultProps} variant={variant} />);
+    expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "🚅 LiteLLM" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: submit })).toHaveAttribute("type", "submit");
   });
 
   it.each(["signup", "reset_password"] as const)(
@@ -88,15 +88,10 @@ describe("OnboardingFormBody", () => {
     render(<OnboardingFormBody {...defaultProps} onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "mypassword" } });
-    await user.click(screen.getByRole("button", { name: /sign up/i }));
+    await user.click(screen.getByRole("button", { name: "Set password and continue" }));
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ password: "mypassword" }));
     });
-  });
-
-  it("should show 'Reset Password' on the submit button for reset_password variant", () => {
-    render(<OnboardingFormBody {...defaultProps} variant="reset_password" />);
-    expect(screen.getByRole("button", { name: /reset password/i })).toBeInTheDocument();
   });
 });
