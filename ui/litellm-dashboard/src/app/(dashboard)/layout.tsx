@@ -38,8 +38,12 @@ const pluginApiClient = createApiClient({ getBaseUrl: () => getProxyBaseUrl() ??
 // Wrapper so PluginModeProvider receives the live accessToken from auth context,
 // which means plugin data refreshes on login/logout without stale cookie reads.
 function PluginModeProviderWithAuth({ children }: { children: React.ReactNode }) {
-  const { accessToken } = useAuth();
-  return <PluginModeProvider accessToken={accessToken}>{children}</PluginModeProvider>;
+  const { accessToken, userRole } = useAuth();
+  return (
+    <PluginModeProvider accessToken={accessToken} userRole={userRole}>
+      {children}
+    </PluginModeProvider>
+  );
 }
 
 export function AgentControlPlaneView() {
@@ -115,7 +119,7 @@ export function AgentControlPlaneView() {
 const FULL_BLEED_SEGMENTS = new Set(["logs"]);
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
-  const { accessToken } = useAuth();
+  const { accessToken, userRole } = useAuth();
   const { mode } = usePluginMode();
   const pathname = usePathname();
   const routeSegment = routeSegmentForPathname(pathname);
@@ -149,6 +153,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       <div className="flex h-screen flex-col overflow-hidden bg-background">
         <Navbar
           accessToken={accessToken}
+          userRole={userRole}
           isPublicPage={false}
           deploymentHealth={<DeploymentHealthIcon handle={deploymentHealthHandle} />}
         />

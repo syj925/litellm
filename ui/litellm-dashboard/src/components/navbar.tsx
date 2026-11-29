@@ -23,6 +23,7 @@ import WorkerDropdown from "./Navbar/WorkerDropdown/WorkerDropdown";
 
 interface NavbarProps {
   accessToken: string | null;
+  userRole?: string | null;
   isPublicPage: boolean;
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
@@ -33,6 +34,7 @@ const NAV_LOGO_CLASS_NAME = "h-auto max-h-full w-auto max-w-full object-contain"
 
 const Navbar: React.FC<NavbarProps> = ({
   accessToken,
+  userRole = null,
   isPublicPage = false,
   sidebarCollapsed = false,
   onToggleSidebar,
@@ -40,7 +42,7 @@ const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const baseUrl = getProxyBaseUrl();
   const { logoUrl, logoUrlDark } = useTheme();
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const version = healthData?.litellm_version;
   const disableBouncingIcon = useDisableBouncingIcon();
   const hideCommunityLinks = useDisableShowPrompts();
@@ -152,7 +154,7 @@ const Navbar: React.FC<NavbarProps> = ({
                   <ThemeToggle />
                   <span className="mx-0.5 h-6 w-px shrink-0 bg-border" aria-hidden />
                   {deploymentHealth}
-                  <NotificationsBell accessToken={accessToken} />
+                  <NotificationsBell accessToken={accessToken} userRole={userRole} />
                   <span className="mx-0.5 h-6 w-px shrink-0 bg-border" aria-hidden />
                   <UserDropdown onLogout={handleLogout} />
                 </div>

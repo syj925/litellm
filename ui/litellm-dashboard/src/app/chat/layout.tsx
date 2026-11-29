@@ -51,7 +51,7 @@ function ChatLayoutContent({ children }: { children: React.ReactNode }) {
             userRole={userRole ?? ""}
             premiumUser={premiumUser ?? false}
           >
-            <PluginModeProvider accessToken={accessToken}>
+            <PluginModeProvider accessToken={accessToken} userRole={userRole}>
               <ChatShell>{children}</ChatShell>
             </PluginModeProvider>
           </ChatShellProvider>

@@ -23,7 +23,7 @@ function ModeProbe() {
 const renderWithPlugins = (plugins: Plugin[]) => {
   getMock.mockResolvedValueOnce(plugins);
   return render(
-    <PluginModeProvider accessToken="sk-test">
+    <PluginModeProvider accessToken="sk-test" userRole="Admin">
       <ModeProbe />
     </PluginModeProvider>,
   );
@@ -58,7 +58,7 @@ describe("PluginModeProvider effectiveMode fallback", () => {
   it("should fall back to ai-gateway when the plugins fetch fails, never stranding the user", async () => {
     getMock.mockRejectedValueOnce(new Error("network down"));
     render(
-      <PluginModeProvider accessToken="sk-test">
+      <PluginModeProvider accessToken="sk-test" userRole="Admin">
         <ModeProbe />
       </PluginModeProvider>,
     );
@@ -81,7 +81,11 @@ describe("PluginModeProvider effectiveMode fallback", () => {
   it("should retain the selected workspace in memory when browser storage is full", async () => {
     getMock.mockResolvedValueOnce([{ name: "my-plugin", display_name: "My Plugin", url: "https://p.example.com" }]);
     const { result } = renderHook(usePluginMode, {
-      wrapper: ({ children }) => <PluginModeProvider accessToken="sk-test">{children}</PluginModeProvider>,
+      wrapper: ({ children }) => (
+        <PluginModeProvider accessToken="sk-test" userRole="Admin">
+          {children}
+        </PluginModeProvider>
+      ),
     });
     await waitFor(() => expect(result.current.activePlugin?.name).toBe("my-plugin"));
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -94,4 +98,19 @@ describe("PluginModeProvider effectiveMode fallback", () => {
     expect(result.current.activePlugin).toBeNull();
     expect(localStorage.getItem("litellm_plugin_mode")).toBeNull();
   });
+
+  it.each(["Internal User", "Internal Viewer", ""])(
+    "never lists plugins for a session that is not a proxy admin (%s) and stays on the gateway",
+    async (userRole) => {
+      render(
+        <PluginModeProvider accessToken="sk-test" userRole={userRole}>
+          <ModeProbe />
+        </PluginModeProvider>,
+      );
+
+      expect(screen.getByTestId("mode")).toHaveTextContent("ai-gateway");
+      await act(async () => {});
+      expect(getMock).not.toHaveBeenCalled();
+    },
+  );
 });

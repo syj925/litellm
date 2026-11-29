@@ -121,8 +121,11 @@ export const NotificationsBellView: React.FC<NotificationsBellViewProps> = ({ cu
   );
 };
 
-export const NotificationsBell: React.FC<{ accessToken: string | null }> = ({ accessToken }) => {
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+export const NotificationsBell: React.FC<{ accessToken: string | null; userRole: string | null }> = ({
+  accessToken,
+  userRole,
+}) => {
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const { data: latestRelease } = useLatestReleaseInfo(accessToken);
   return <NotificationsBellView currentVersion={healthData?.litellm_version} latestRelease={latestRelease} />;
 };

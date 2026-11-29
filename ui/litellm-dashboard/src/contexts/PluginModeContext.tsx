@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { createApiClient } from "@/lib/http/client";
 import { getProxyBaseUrl } from "@/components/networking";
+import { isProxyAdminTierRole } from "@/utils/roles";
 
 export type PluginMode = "ai-gateway" | string; // "ai-gateway" or a registered plugin name
 
@@ -53,16 +54,18 @@ interface PluginModeProviderProps {
   children: React.ReactNode;
   /** Pass the current access token from the app's auth context. */
   accessToken?: string | null;
+  userRole?: string | null;
 }
 
-export function PluginModeProvider({ children, accessToken }: PluginModeProviderProps) {
+export function PluginModeProvider({ children, accessToken, userRole = null }: PluginModeProviderProps) {
   const [mode, setModeState] = useState<PluginMode>(readStoredMode);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const mayListPlugins = isProxyAdminTierRole(userRole ?? "");
 
   useEffect(() => {
     // Re-fetch whenever the auth token changes (handles login/logout cycles)
-    if (!accessToken) return;
+    if (!accessToken || !mayListPlugins) return;
     let unmounted = false;
     pluginApiClient
       .get("/api/plugins", { accessToken })
@@ -79,12 +82,15 @@ export function PluginModeProvider({ children, accessToken }: PluginModeProvider
     return () => {
       unmounted = true;
     };
-  }, [accessToken]);
+  }, [accessToken, mayListPlugins]);
 
   // Once plugins have loaded, fall back to ai-gateway if the persisted mode is
   // no longer registered — including when the list came back empty (all plugins
   // removed).  Derived rather than setState-in-effect to avoid cascading renders.
-  const effectiveMode = mode !== "ai-gateway" && loaded && !plugins.some((p) => p.name === mode) ? "ai-gateway" : mode;
+  const visiblePlugins = mayListPlugins ? plugins : [];
+  const pluginsSettled = loaded || !mayListPlugins;
+  const storedPluginIsGone = mode !== "ai-gateway" && !visiblePlugins.some((p) => p.name === mode);
+  const effectiveMode = pluginsSettled && storedPluginIsGone ? "ai-gateway" : mode;
 
   const setMode = (m: PluginMode) => {
     setModeState(m);
@@ -99,10 +105,10 @@ export function PluginModeProvider({ children, accessToken }: PluginModeProvider
     }
   };
 
-  const activePlugin = plugins.find((p) => p.name === effectiveMode) ?? null;
+  const activePlugin = visiblePlugins.find((p) => p.name === effectiveMode) ?? null;
 
   return (
-    <PluginModeContext.Provider value={{ mode: effectiveMode, setMode, plugins, activePlugin }}>
+    <PluginModeContext.Provider value={{ mode: effectiveMode, setMode, plugins: visiblePlugins, activePlugin }}>
       {children}
     </PluginModeContext.Provider>
   );

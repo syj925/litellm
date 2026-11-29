@@ -20,7 +20,7 @@ vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
     accessToken: "chat-layout-test-token",
     userId: "chat-layout-user",
     userEmail: "developer@example.com",
-    userRole: "internal_user",
+    userRole: "Admin",
     premiumUser: false,
     isLoading: false,
     isAuthorized: true,

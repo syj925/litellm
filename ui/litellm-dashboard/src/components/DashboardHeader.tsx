@@ -110,12 +110,12 @@ export function DashboardHeader({
           )}
           <ThemeToggle />
           {deploymentHealth}
-          <NotificationsBell accessToken={accessToken} />
+          <NotificationsBell accessToken={accessToken} userRole={userRole} />
         </div>
         <div className="flex shrink-0 items-center gap-1 md:hidden">
           <CommandPaletteTrigger mobile />
           {deploymentHealth}
-          <NotificationsBell accessToken={accessToken} />
+          <NotificationsBell accessToken={accessToken} userRole={userRole} />
           <Popover open={!isDesktop && mobileToolsOpen} onOpenChange={setMobileToolsOpen}>
             <PopoverTrigger
               render={<Button variant="ghost" size="icon" className="size-11" aria-label="More options" />}

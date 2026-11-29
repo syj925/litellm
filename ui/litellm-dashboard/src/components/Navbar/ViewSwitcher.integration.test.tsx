@@ -24,7 +24,7 @@ vi.mock("@/components/networking", () => ({
 function renderSwitcher() {
   return renderWithProviders(
     <TerminologyProvider>
-      <PluginModeProvider accessToken="test-session">
+      <PluginModeProvider accessToken="test-session" userRole="Admin">
         <ViewSwitcher />
       </PluginModeProvider>
     </TerminologyProvider>,

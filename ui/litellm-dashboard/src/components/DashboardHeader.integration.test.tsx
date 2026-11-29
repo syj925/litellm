@@ -57,7 +57,7 @@ async function openTools() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <PluginModeProvider accessToken="test-session">
+      <PluginModeProvider accessToken="test-session" userRole="Admin">
         <CommandPaletteProvider>
           <DashboardHeader accessToken={null} />
         </CommandPaletteProvider>
