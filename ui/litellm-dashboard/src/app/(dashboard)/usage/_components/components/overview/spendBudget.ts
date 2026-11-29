@@ -11,11 +11,11 @@ export type SpendBudget =
 export const NO_BUDGET: SpendBudget = { kind: "none" };
 
 export const userSpendBudget = (maxBudget: number | null | undefined): SpendBudget =>
-  maxBudget ? { kind: "user", maxBudget } : NO_BUDGET;
+  maxBudget === null || maxBudget === undefined ? NO_BUDGET : { kind: "user", maxBudget };
 
 const organizationSpendBudget = (organization: Organization | null): SpendBudget => {
   const maxBudget: unknown = organization?.litellm_budget_table?.max_budget;
-  return organization !== null && typeof maxBudget === "number" && maxBudget > 0
+  return organization !== null && typeof maxBudget === "number"
     ? { kind: "organization", spend: organization.spend ?? 0, maxBudget }
     : NO_BUDGET;
 };

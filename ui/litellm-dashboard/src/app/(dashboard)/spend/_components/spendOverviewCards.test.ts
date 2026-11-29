@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ModelTierUsage, RateLimitTier } from "@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers";
 
+import { userSpendBudget } from "@/app/(dashboard)/usage/_components/components/overview/spendBudget";
+
 import { cacheSummary, costSummary, highestPeak, rateLimitSummary, usageSummary } from "./spendOverviewCards";
 
 const metric = (name: "rpm" | "itpm" | "otpm", bps: number) => ({
@@ -22,7 +24,7 @@ const TIER = { tier_id: "tier-2", tier_alias: "Scale" } as RateLimitTier;
 
 describe("costSummary", () => {
   it("shows spend with no meter when the user has no max budget", () => {
-    expect(costSummary({ spend: 12.5, max_budget: null, budget_reset_at: null })).toEqual({
+    expect(costSummary({ spend: 12.5, budget_reset_at: null }, userSpendBudget(null))).toEqual({
       value: "$12.50",
       hint: "No limit set",
       meter: null,
@@ -30,7 +32,7 @@ describe("costSummary", () => {
   });
 
   it("shows the limit, the reset date and how much of the budget is used", () => {
-    expect(costSummary({ spend: 85, max_budget: 100, budget_reset_at: "2026-12-01T12:00:00Z" })).toEqual({
+    expect(costSummary({ spend: 85, budget_reset_at: "2026-12-01T12:00:00Z" }, userSpendBudget(100))).toEqual({
       value: "$85.00",
       hint: "of $100.00 limit, resets Dec 1, 2026",
       meter: { percentUsed: 85, tone: "warning" },
@@ -38,21 +40,34 @@ describe("costSummary", () => {
   });
 
   it("leaves the reset date out when the budget never resets", () => {
-    expect(costSummary({ spend: 10, max_budget: 100, budget_reset_at: null })).toMatchObject({
+    expect(costSummary({ spend: 10, budget_reset_at: null }, userSpendBudget(100))).toMatchObject({
       hint: "of $100.00 limit",
       meter: { percentUsed: 10, tone: "default" },
     });
   });
 
   it("caps the meter at full when spend passes the budget", () => {
-    expect(costSummary({ spend: 150, max_budget: 100, budget_reset_at: null }).meter).toEqual({
+    expect(costSummary({ spend: 150, budget_reset_at: null }, userSpendBudget(100)).meter).toEqual({
       percentUsed: 100,
       tone: "over",
     });
   });
 
+  it("measures the organization's spend against its budget when the organization's budget applies", () => {
+    expect(
+      costSummary(
+        { spend: 1, budget_reset_at: "2026-12-01T12:00:00Z" },
+        { kind: "organization", spend: 5, maxBudget: 10 },
+      ),
+    ).toEqual({
+      value: "$1.00",
+      hint: "$5.00 of $10.00 organization budget",
+      meter: { percentUsed: 50, tone: "default" },
+    });
+  });
+
   it("treats a zero budget as already used up", () => {
-    expect(costSummary({ spend: 0, max_budget: 0, budget_reset_at: null }).meter).toEqual({
+    expect(costSummary({ spend: 0, budget_reset_at: null }, userSpendBudget(0)).meter).toEqual({
       percentUsed: 100,
       tone: "over",
     });

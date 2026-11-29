@@ -12,6 +12,7 @@ import type { UserInfoV2Response } from "@/components/networking";
 import { TIER_METRIC_SHORT_LABELS, formatUtilization } from "@/components/rate_limit_tiers/rateLimitDisplay";
 import { formatBudgetReset } from "@/utils/budgetUtils";
 import { budgetLimit } from "@/app/(dashboard)/spend-limits/_components/spendLimitRows";
+import { type SpendBudget, spendBudgetHint } from "@/app/(dashboard)/usage/_components/components/overview/spendBudget";
 
 export type CardSummary = Readonly<{ value: string; hint: string }>;
 
@@ -27,19 +28,25 @@ const budgetMeter = (spend: number, maxBudget: number): BudgetMeter => {
 };
 
 export const costSummary = (
-  user: Pick<UserInfoV2Response, "spend" | "max_budget" | "budget_reset_at">,
+  user: Pick<UserInfoV2Response, "spend" | "budget_reset_at">,
+  budget: SpendBudget,
 ): CostSummary => {
   const value = formatUsd(user.spend);
-  if (user.max_budget === null || user.max_budget === undefined) {
-    return { value, hint: "No limit set", meter: null };
+  switch (budget.kind) {
+    case "none":
+      return { value, hint: "No limit set", meter: null };
+    case "organization":
+      return { value, hint: spendBudgetHint(budget), meter: budgetMeter(budget.spend, budget.maxBudget) };
+    case "user": {
+      const resetsOn = formatBudgetReset(user.budget_reset_at);
+      const limit = `of ${formatUsd(budget.maxBudget)} limit`;
+      return {
+        value,
+        hint: resetsOn === null ? limit : `${limit}, resets ${resetsOn}`,
+        meter: budgetMeter(user.spend, budget.maxBudget),
+      };
+    }
   }
-  const resetsOn = formatBudgetReset(user.budget_reset_at);
-  const limit = `of ${formatUsd(user.max_budget)} limit`;
-  return {
-    value,
-    hint: resetsOn === null ? limit : `${limit}, resets ${resetsOn}`,
-    meter: budgetMeter(user.spend, user.max_budget),
-  };
 };
 
 export const usageSummary = (totals: Pick<OverviewTotals, "requests" | "tokens">): CardSummary => ({

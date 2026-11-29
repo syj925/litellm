@@ -6,15 +6,16 @@ import {
   useMyRateLimitOrganizations,
   useOrganizationTierUsage,
 } from "@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers";
+import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
 
 import { SpendOverview } from "./SpendOverview";
 
 vi.mock("@/app/(dashboard)/hooks/users/useCurrentUser", () => ({ useCurrentUser: vi.fn() }));
 vi.mock("@/app/(dashboard)/components/costs/useDailyActivityRange", () => ({ useDailyActivityRange: vi.fn() }));
-vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
-  default: () => ({ accessToken: "token", userId: "user-1", userRole: "Internal User" }),
-}));
+vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({ default: vi.fn() }));
+vi.mock("@/app/(dashboard)/hooks/organizations/useOrganizations", () => ({ useOrganizations: vi.fn() }));
 vi.mock("@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers", () => ({
   useMyRateLimitOrganizations: vi.fn(),
   useOrganizationTierUsage: vi.fn(),
@@ -54,11 +55,23 @@ const mockRateLimits = (organizations: readonly unknown[], usage: unknown) => {
   vi.mocked(useOrganizationTierUsage).mockReturnValue(usage as ReturnType<typeof useOrganizationTierUsage>);
 };
 
+const mockSession = (userRole: string, organizations: readonly unknown[] = []) => {
+  vi.mocked(useAuthorized).mockReturnValue({
+    accessToken: "token",
+    userId: "user-1",
+    userRole,
+  } as unknown as ReturnType<typeof useAuthorized>);
+  vi.mocked(useOrganizations).mockReturnValue(ready(organizations) as unknown as ReturnType<typeof useOrganizations>);
+};
+
+const BUDGETED_ORGANIZATION = { organization_id: "org-1", spend: 0.25, litellm_budget_table: { max_budget: 0.5 } };
+
 const card = (name: string) => screen.getByRole("link", { name });
 
 describe("SpendOverview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSession("Internal User");
     mockUser({ spend: 42, max_budget: 100, budget_reset_at: "2026-12-01T12:00:00Z" });
     mockUsage();
     mockRateLimits(
@@ -108,6 +121,25 @@ describe("SpendOverview", () => {
     expect(card("Cost this period")).toHaveAccessibleDescription("$5.00 No limit set");
     expect(screen.queryByRole("meter", { name: "Budget used" })).not.toBeInTheDocument();
     expect(card("Rate limits")).toHaveAccessibleDescription("No tier No tier limits apply to you");
+  });
+
+  it("shows a customer without a budget of their own the organization budget, as Home and Usage do", () => {
+    mockSession("Internal User", [BUDGETED_ORGANIZATION]);
+    mockUser({ spend: 0.1, max_budget: null, budget_reset_at: null });
+
+    render(<SpendOverview />);
+
+    expect(card("Cost this period")).toHaveAccessibleDescription("$0.10 $0.25 of $0.50 organization budget");
+    expect(screen.getByRole("meter", { name: "Budget used" })).toHaveAttribute("aria-valuenow", "50");
+  });
+
+  it("keeps a proxy admin on their own budget even when they belong to one budgeted organization", () => {
+    mockSession("proxy_admin", [BUDGETED_ORGANIZATION]);
+    mockUser({ spend: 0.1, max_budget: null, budget_reset_at: null });
+
+    render(<SpendOverview />);
+
+    expect(card("Cost this period")).toHaveAccessibleDescription("$0.10 No limit set");
   });
 
   it("marks usage-based cards unavailable when the activity query fails", () => {

@@ -7,17 +7,20 @@ import {
   useOrganizationTierUsage,
 } from "@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
+import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
 import { useDailyActivityRange } from "@/app/(dashboard)/components/costs/useDailyActivityRange";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import {
   type OverviewTotals,
   overviewTotals,
 } from "@/app/(dashboard)/usage/_components/components/overview/overviewData";
+import { sessionSpendBudget } from "@/app/(dashboard)/usage/_components/components/overview/spendBudget";
 import { Meter, MeterIndicator, MeterTrack } from "@/components/shared/Meter";
 import { OverviewLinkCard } from "@/components/shared/OverviewLinkCard";
 import { Page, PageContent } from "@/components/shared/Page";
 import { PageHeader, PageHeaderDescription, PageHeaderTitle } from "@/components/shared/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isAdminRole } from "@/utils/roles";
 
 import {
   type CardSummary,
@@ -70,11 +73,13 @@ const BudgetMeter = ({ summary }: { summary: CostSummary }) =>
     </Meter>
   );
 
-const useCostCard = (): CardState<CostSummary> => {
+const useCostCard = (isAdmin: boolean): CardState<CostSummary> => {
   const user = useCurrentUser();
-  if (user.isPending) return LOADING;
-  if (user.isError) return ERROR;
-  return { kind: "ready", summary: costSummary(user.data) };
+  const organizations = useOrganizations();
+  if (user.isPending || (!isAdmin && organizations.isPending)) return LOADING;
+  if (user.isError || (!isAdmin && organizations.isError)) return ERROR;
+  const budget = sessionSpendBudget(isAdmin, user.data.max_budget, organizations.data);
+  return { kind: "ready", summary: costSummary(user.data, budget) };
 };
 
 const useRateLimitCard = (): CardState<CardSummary> => {
@@ -92,9 +97,9 @@ const useRateLimitCard = (): CardState<CardSummary> => {
 const USAGE_WINDOW_DAYS = 7;
 
 export const SpendOverview = () => {
-  const cost = useCostCard();
-  const rateLimits = useRateLimitCard();
   const { accessToken, userId, userRole } = useAuthorized();
+  const cost = useCostCard(isAdminRole(userRole ?? ""));
+  const rateLimits = useRateLimitCard();
   const activity = useDailyActivityRange(accessToken, userId ?? null, userRole ?? "", USAGE_WINDOW_DAYS);
   const usageState = (summarize: (totals: OverviewTotals) => CardSummary): CardState<CardSummary> => {
     if (activity.loading) return LOADING;

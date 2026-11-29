@@ -16,7 +16,7 @@ describe("userOrOrganizationSpendBudget", () => {
     expect(spendBudgetHint(userOrOrganizationSpendBudget(50, organization(2.5, 10)))).toBe("of $50.00 budget");
   });
 
-  it.each([null, undefined, 0])("falls back to the organization's spend and budget when the user has %s", (own) => {
+  it.each([null, undefined])("falls back to the organization's spend and budget when the user has %s", (own) => {
     expect(spendBudgetHint(userOrOrganizationSpendBudget(own, organization(2.5, 10)))).toBe(
       "$2.50 of $10.00 organization budget",
     );
@@ -25,9 +25,15 @@ describe("userOrOrganizationSpendBudget", () => {
   it.each([
     ["no organization", null],
     ["an organization without a budget table", organization(2.5, null)],
-    ["an organization with a zero budget", organization(2.5, 0)],
   ])("says no budget is set for %s", (_, org) => {
     expect(spendBudgetHint(userOrOrganizationSpendBudget(null, org))).toBe("No budget set");
+  });
+
+  it("keeps a zero budget, which the proxy enforces as already spent, instead of treating it as unset", () => {
+    expect(spendBudgetHint(userOrOrganizationSpendBudget(0, organization(2.5, 10)))).toBe("of $0.00 budget");
+    expect(spendBudgetHint(userOrOrganizationSpendBudget(null, organization(2.5, 0)))).toBe(
+      "$2.50 of $0.00 organization budget",
+    );
   });
 });
 
