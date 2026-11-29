@@ -60,7 +60,6 @@ interface ModelInfoViewProps {
   userRole: string | null;
   isViewOnly: boolean;
   onModelUpdate?: (updatedModel: any) => void;
-  modelAccessGroups: string[] | null;
 }
 
 export default function ModelInfoView({
@@ -71,7 +70,6 @@ export default function ModelInfoView({
   userRole,
   isViewOnly,
   onModelUpdate,
-  modelAccessGroups,
 }: ModelInfoViewProps) {
   const queryClient = useQueryClient();
   const [localModelData, setLocalModelData] = useState<any>(null);
@@ -716,7 +714,6 @@ export default function ModelInfoView({
                   setShowCacheControl={setShowCacheControl}
                   onCancel={() => setIsEditing(false)}
                   onSubmit={handleModelUpdate}
-                  modelAccessGroups={modelAccessGroups}
                   guardrailsList={guardrailsList}
                   tagsList={tagsList}
                   credentialsList={credentialsList}

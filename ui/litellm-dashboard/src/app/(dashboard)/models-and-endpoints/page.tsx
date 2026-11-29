@@ -94,7 +94,7 @@ export default function ModelsAndEndpointsPage() {
   const { data: uiSettings } = useUISettings();
   const queryClient = useQueryClient();
   const { modelId, teamId, close } = useModelDetailRouting();
-  const { availableModelAccessGroups, allModelsOnProxy } = useModelDashboardData();
+  const { allModelsOnProxy } = useModelDashboardData();
 
   const [requestedTab, setRequestedTab] = useUrlTab(TAB_KEYS, BASE_TAB_KEY);
   const [, setPrefillParams] = useQueryStates(PREFILL_URL_PARAMS);
@@ -211,7 +211,6 @@ export default function ModelsAndEndpointsPage() {
             userRole={userRole}
             isViewOnly={isViewOnly}
             onModelUpdate={invalidateModels}
-            modelAccessGroups={availableModelAccessGroups}
           />
         ) : (
           <Tabs value={activeKey} onValueChange={handleTabChange}>

@@ -50,6 +50,17 @@ vi.mock("@/app/(dashboard)/hooks/teams/useTeams", () => ({
   useTeams: () => mockUseTeams(),
 }));
 
+vi.mock("@/app/(dashboard)/hooks/channelGroups/useChannelGroups", () => ({
+  useChannelGroups: () => ({
+    isPending: false,
+    isError: false,
+    data: [
+      { group_id: "claude-official", display_name: "Claude 官转", price_ratio: 1, is_builtin: true },
+      { group_id: "aws-bedrock", display_name: "AWS Bedrock", price_ratio: 1, is_builtin: true },
+    ],
+  }),
+}));
+
 const mockUsePtuCostAttributionEnabled = vi.fn();
 vi.mock("@/app/(dashboard)/hooks/uiSettings/usePtuCostAttributionEnabled", () => ({
   usePtuCostAttributionEnabled: () => mockUsePtuCostAttributionEnabled(),
@@ -97,7 +108,6 @@ describe("ModelInfoView", () => {
     userRole: "Admin",
     isViewOnly: false,
     onModelUpdate: vi.fn(),
-    modelAccessGroups: ["group1", "group2"],
   };
 
   beforeEach(() => {
@@ -1470,11 +1480,17 @@ describe("ModelInfoView", () => {
     expect(mockTestModelGroupConnection).toHaveBeenCalledTimes(1);
   });
 
-  it("should display model access groups field", async () => {
+  it("shows the model's channel groups by display name", async () => {
+    const grouped = {
+      ...defaultModelData,
+      model_info: { ...defaultModelData.model_info, access_groups: ["aws-bedrock"] },
+    };
+    mockUseModelsInfo.mockReturnValue({ data: { data: [grouped] }, isLoading: false, error: null });
+    mockModelInfoV1Call.mockResolvedValue({ data: [grouped] });
     render(<ModelInfoView {...DEFAULT_ADMIN_PROPS} />, { wrapper });
-    await waitFor(() => {
-      expect(screen.getByText("Model Access Groups")).toBeInTheDocument();
-    });
+
+    expect(await screen.findByText("Channel Groups")).toBeInTheDocument();
+    expect(screen.getByText("AWS Bedrock")).toBeInTheDocument();
   });
 
   it("should display guardrails field", async () => {
@@ -1888,15 +1904,32 @@ describe("ModelInfoView", () => {
       const user = userEvent.setup();
       await enterEditMode(user);
 
-      await addTag(user, "Select existing groups or type to create new ones", "beta-testers");
+      await user.click(screen.getByRole("checkbox", { name: /^AWS Bedrock/ }));
       await addTag(user, "Select existing guardrails or type to create new ones", "content_filter");
       await addTag(user, "Select existing tags or type to create new ones", "production_tag");
 
       const payload = await save(user);
 
-      expect(payload.model_info.access_groups).toEqual(["beta-testers"]);
+      expect(payload.model_info.access_groups).toEqual(["aws-bedrock"]);
       expect(payload.litellm_params.guardrails).toEqual(["content_filter"]);
       expect(payload.litellm_params.tags).toEqual(["production_tag"]);
+    });
+
+    it("keeps legacy access groups when the channel groups change", async () => {
+      const legacy = {
+        ...defaultModelData,
+        model_info: { ...defaultModelData.model_info, access_groups: ["beta-testers", "claude-official"] },
+      };
+      mockUseModelsInfo.mockReturnValue({ data: { data: [legacy] }, isLoading: false, error: null });
+      mockModelInfoV1Call.mockResolvedValue({ data: [legacy] });
+      const user = userEvent.setup();
+      await enterEditMode(user);
+
+      await user.click(screen.getByRole("checkbox", { name: /^Claude 官转/ }));
+      await user.click(screen.getByRole("checkbox", { name: /^AWS Bedrock/ }));
+      const payload = await save(user);
+
+      expect(payload.model_info.access_groups).toEqual(["beta-testers", "aws-bedrock"]);
     });
 
     it("sends the edited model info JSON", async () => {

@@ -27,6 +27,7 @@ import CacheControlInjectionPoints, {
   CACHE_CONTROL_TOOLTIP,
   type CacheControlInjectionPoint,
 } from "./add_model/cache_control_settings";
+import { ChannelGroupBadges, ChannelGroupPicker } from "./channel_groups/ChannelGroupPicker";
 import type { Team } from "./key_team_helpers/key_list";
 import type { CredentialItem } from "./networking";
 import NumericalInput from "./shared/numerical_input";
@@ -259,7 +260,6 @@ interface ModelInfoEditFormProps {
   setShowCacheControl: (checked: boolean) => void;
   onCancel: () => void;
   onSubmit: (values: ModelEditSubmitValues, isFieldTouched: (field: TouchedPricingField) => boolean) => Promise<void>;
-  modelAccessGroups: string[] | null;
   guardrailsList: string[];
   tagsList: Record<string, Tag>;
   credentialsList: CredentialItem[];
@@ -331,7 +331,6 @@ const ModelInfoEditForm: React.FC<ModelInfoEditFormProps> = ({
   setShowCacheControl,
   onCancel,
   onSubmit,
-  modelAccessGroups,
   guardrailsList,
   tagsList,
   credentialsList,
@@ -413,11 +412,7 @@ const ModelInfoEditForm: React.FC<ModelInfoEditFormProps> = ({
       </div>
     );
 
-  const tagsField = (
-    name: "model_access_group" | "guardrails" | "tags",
-    options: { value: string; label: string }[],
-    placeholder: string,
-  ) => (
+  const tagsField = (name: "guardrails" | "tags", options: { value: string; label: string }[], placeholder: string) => (
     <FormField control={form.control} name={name}>
       {({ id, value, onChange }) => (
         <TagsInput
@@ -530,16 +525,16 @@ const ModelInfoEditForm: React.FC<ModelInfoEditFormProps> = ({
             )}
 
             <div>
-              <FieldLabel>Model Access Groups</FieldLabel>
+              <FieldLabel>Channel Groups</FieldLabel>
               {isEditing ? (
-                tagsField(
-                  "model_access_group",
-                  (modelAccessGroups ?? []).map((group) => ({ value: group, label: group })),
-                  "Select existing groups or type to create new ones",
-                )
+                <FormField control={form.control} name="model_access_group">
+                  {({ id, value, onChange }) => (
+                    <ChannelGroupPicker id={id} value={value as string[] | undefined} onChange={onChange} />
+                  )}
+                </FormField>
               ) : (
                 <Display>
-                  <ChipList values={localModelData.model_info?.access_groups} emptyLabel="No groups assigned" />
+                  <ChannelGroupBadges accessGroups={localModelData.model_info?.access_groups} />
                 </Display>
               )}
             </div>

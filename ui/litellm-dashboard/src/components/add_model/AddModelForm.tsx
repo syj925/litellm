@@ -13,7 +13,7 @@ import { SimpleTooltip } from "@/components/ui/tooltip";
 import { Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { Button } from "@/components/ui/button";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { FormProvider, useWatch, type UseFormReturn } from "react-hook-form";
 import TeamDropdown from "../common_components/team_dropdown";
 import { requiredRule } from "../common_components/formRules";
@@ -25,12 +25,12 @@ import {
   type MountedFormValues,
 } from "../common_components/MountedFormField";
 import type { Team } from "../key_team_helpers/key_list";
-import { type CredentialItem, type ProviderCreateInfo, credentialCreateCall, modelAvailableCall } from "../networking";
+import { type CredentialItem, type ProviderCreateInfo, credentialCreateCall } from "../networking";
 import CredentialModal from "../model_add/CredentialModal";
 import { federatedProviderOf } from "../model_add/credential_federation";
 import { buildCredential, type CredentialSubmission } from "../model_add/credential_form_helpers";
 import { ProviderLogo } from "../molecules/models/ProviderLogo";
-import AccessGroupTagsCombobox from "./AccessGroupTagsCombobox";
+import { ChannelGroupPicker } from "../channel_groups/ChannelGroupPicker";
 import AdvancedSettings from "./advanced_settings";
 import ConditionalPublicModelName from "./conditional_public_model_name";
 import LiteLLMModelNameField from "./litellm_model_name";
@@ -154,17 +154,8 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   };
 
   const [isTeamOnly, setIsTeamOnly] = useState<boolean>(false);
-  const [modelAccessGroups, setModelAccessGroups] = useState<string[]>([]);
   // Team admin specific state
   const [teamAdminSelectedTeam, setTeamAdminSelectedTeam] = useState<string | null>(null);
-
-  useEffect(() => {
-    const fetchModelAccessGroups = async () => {
-      const response = await modelAvailableCall(accessToken, "", "", false, null, true, true);
-      setModelAccessGroups(response["data"].map((model: any) => model["id"]));
-    };
-    fetchModelAccessGroups();
-  }, [accessToken]);
 
   const sortedProviderMetadata: ProviderCreateInfo[] = useMemo(() => {
     if (!providerMetadata) {
@@ -456,19 +447,17 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         <>
                           <MountedFormField
                             label={labelWithHint(
-                              "Model Access Group",
-                              "Use model access groups to give users access to select models, and add new ones to the group over time.",
+                              "Channel Groups",
+                              "Keys in a channel group are routed only to the deployments in that group. Pick every group this deployment serves.",
                             )}
                             name="model_access_group"
                             className="mb-4"
                           >
                             {(control) => (
-                              <AccessGroupTagsCombobox
+                              <ChannelGroupPicker
                                 id={control.id}
                                 value={control.value as string[] | undefined}
                                 onChange={control.onChange}
-                                options={modelAccessGroups}
-                                ariaInvalid={control["aria-invalid"] ? true : undefined}
                                 ariaDescribedBy={control["aria-describedby"]}
                               />
                             )}

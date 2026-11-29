@@ -14,6 +14,10 @@ vi.mock("@/components/networking", async (importOriginal) => {
   };
 });
 
+vi.mock("@/app/(dashboard)/hooks/channelGroups/useChannelGroups", () => ({
+  useChannelGroups: () => ({ isPending: false, isError: false, data: [] }),
+}));
+
 const credentialsList: CredentialItem[] = [
   {
     credential_name: "openai-main",
@@ -46,7 +50,6 @@ const renderForm = ({
       setShowCacheControl={vi.fn()}
       onCancel={vi.fn()}
       onSubmit={onSubmit}
-      modelAccessGroups={[]}
       guardrailsList={[]}
       tagsList={{}}
       credentialsList={credentialsList}
