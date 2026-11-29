@@ -2,22 +2,30 @@
 
 A stranger signs up through /onboarding/signup and gets a dashboard session for a new account that is the org admin
 of its own organization, on the configured rate-limit tier. Everything that account then does stays inside that
-organization: its keys are bound to it and limited by the tier, it cannot reach the proxy admin or other tenants,
-and it brings teammates in through invitation links. Sources are simulated with X-Forwarded-For, which the proxy
-trusts because trusted_proxy_ranges names the pytest host. The deployments are mock_response models, since none of
-this depends on what a provider answers.
+organization: its keys are bound to it and limited by the tier and the org budget, it cannot reach the proxy admin
+or other tenants, and it brings teammates in through invitation links. Sources are simulated with X-Forwarded-For,
+which the proxy trusts because trusted_proxy_ranges names the pytest host. The sign-up model names are registered
+per test through /model/new on a real OpenAI deployment, so the tier and budget cases run on real traffic.
+
+Not automated here, because each needs the proxy restarted with another config: sign-up turned off (404 from
+/onboarding/signup, no link on the login page), sign-up over plain HTTP without allow_insecure_http (403), and
+sign-up closing once SSO is configured.
 """
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Final
 
 import pytest
-from e2e_http import assert_auth_denied
-from e2e_metadata import Domain, Route, Subject, meta
+from e2e_config import UI_PASSWORD, UI_USERNAME
+from e2e_http import StreamingResponse, assert_auth_denied
+from e2e_metadata import Domain, Provider, Route, Subject, meta
 from lifecycle import ResourceManager
+from models import LiteLLMParamsBody
+from proxy_client import Converged, ProxyClient, await_converged
 from self_signup_client import (
     FAST_MODEL,
     SIGNUP_TIER_ID,
@@ -37,8 +45,23 @@ from self_signup_client import (
 
 pytestmark: Final = [pytest.mark.e2e, pytest.mark.self_signup_stack]
 
-PROXY_ADMIN_ID: Final = "default_user_id"
 SOURCE_ATTEMPTS_PER_HOUR: Final = 5
+FAST_BACKEND: Final = "openai/gpt-6-luna"
+SMART_BACKEND: Final = "openai/gpt-6.1-terra"
+SIGNUP_BACKENDS: Final = ((FAST_MODEL, FAST_BACKEND), (SMART_MODEL, SMART_BACKEND))
+BUDGET_PROPAGATION_SECONDS: Final = 90.0
+
+
+def _deploy(proxy: ProxyClient, resources: ResourceManager, name: str, backend: str) -> str:
+    model_id: Final = proxy.create_model(name, LiteLLMParamsBody(model=backend, api_key="os.environ/OPENAI_API_KEY"))
+    resources.defer(partial(proxy.delete_model, model_id))
+    return name
+
+
+@pytest.fixture
+def signup_models(proxy: ProxyClient, resources: ResourceManager) -> tuple[str, ...]:
+    """The model names self_signup.models grants every new organization, served by real OpenAI deployments."""
+    return tuple(_deploy(proxy, resources, name, backend) for name, backend in SIGNUP_BACKENDS)
 
 
 @pytest.fixture
@@ -51,6 +74,36 @@ def customer(signup_client: SelfSignupClient, resources: ResourceManager, tier_r
     account: Final = signup_client.signed_up(fresh_email("owner"), fresh_source())
     resources.defer(lambda: signup_client.delete_account((account.claims.user_id,), account.organization_id))
     return account
+
+
+def _assert_customer_cannot_pull_in(
+    signup_client: SelfSignupClient, customer: SignedUp, source: str, team_id: str, label: str, target: str
+) -> None:
+    session: Final = customer.claims.key
+    assert signup_client.user_exists(target), f"{label} ({target}) must exist before probing"
+    assert_auth_denied(
+        signup_client.post_as(
+            session,
+            source,
+            "/organization/member_add",
+            OrgMemberAddBody(
+                organization_id=customer.organization_id,
+                member=(OrgMemberAddEntry(user_id=target, role="org_admin"),),
+            ),
+        ),
+        f"adding {label} to the customer's org",
+    )
+    invitation: Final = signup_client.post_as(session, source, "/invitation/new", InvitationNewBody(user_id=target))
+    assert invitation.status_code == 400 and "only create invitations" in invitation.body, (
+        f"an invite link for {label} must be refused by the tenant check: {invitation.status_code} {invitation.body}"
+    )
+    team_add: Final = signup_client.post_as(
+        session,
+        source,
+        "/team/member_add",
+        TeamMemberAddBody(team_id=team_id, member=(TeamMemberEntry(user_id=target, role="user"),)),
+    )
+    assert team_add.status_code == 403, f"{label} is outside the team's org: {team_add.status_code} {team_add.body}"
 
 
 def _burst(signup_client: SelfSignupClient, key: str, model: str, calls: int) -> tuple[int, ...]:
@@ -85,7 +138,15 @@ class TestSelfSignup:
         )
         assert signup_client.organization_tier(account.claims.key, source, account.organization_id) == SIGNUP_TIER_ID
 
-    @meta(Subject(domain=Domain.SPEND_BUDGETS, route=Route.CHAT_COMPLETIONS))
+    @meta(
+        Subject(
+            domain=Domain.SPEND_BUDGETS,
+            route=Route.CHAT_COMPLETIONS,
+            providers=(Provider.OPENAI,),
+            models=(FAST_BACKEND, SMART_BACKEND),
+        )
+    )
+    @pytest.mark.usefixtures("signup_models")
     def test_customer_keys_are_bound_to_the_org_and_limited_by_its_tier(
         self, signup_client: SelfSignupClient, customer: SignedUp, tier_rpm: int
     ) -> None:
@@ -105,6 +166,39 @@ class TestSelfSignup:
             assert statuses[0] == 200, f"the {label}'s first call to {model} must succeed, got {statuses}"
             assert set(statuses) <= {200, 429} and 429 in statuses, f"the {label} must hit the tier RPM, got {statuses}"
             assert statuses.count(200) <= 2 * tier_rpm, f"the {label} got past the tier RPM of {tier_rpm}: {statuses}"
+
+    @meta(
+        Subject(
+            domain=Domain.SPEND_BUDGETS,
+            route=Route.CHAT_COMPLETIONS,
+            providers=(Provider.OPENAI,),
+            models=(SMART_BACKEND,),
+        )
+    )
+    @pytest.mark.usefixtures("signup_models")
+    def test_an_org_with_no_budget_left_refuses_its_customers_calls(
+        self, signup_client: SelfSignupClient, customer: SignedUp
+    ) -> None:
+        """Polls through the org cache's refresh. Calls in between may also meet the tier RPM, so only a
+        budget_exceeded answer ends the wait."""
+        key: Final = signup_client.generate_key(customer.claims.key, fresh_source()).key
+        first: Final = signup_client.chat(key, SMART_MODEL)
+        assert first.status_code == 200, f"a new account's first call must be served: {first.status_code} {first.body}"
+
+        signup_client.set_organization_budget(customer.organization_id, max_budget=0)
+
+        outcome: Final = await_converged(
+            lambda: signup_client.chat(key, SMART_MODEL),
+            converged=lambda response: "budget_exceeded" in response.body,
+            timeout=BUDGET_PROPAGATION_SECONDS,
+            interval=2.0,
+            now=time.monotonic,
+            sleep=time.sleep,
+        )
+        refused: Final[StreamingResponse] = outcome.result if isinstance(outcome, Converged) else outcome.last_result
+        assert refused.status_code != 200 and "budget_exceeded" in refused.body, (
+            f"an org at its budget must refuse the call as budget exceeded: {refused.status_code} {refused.body}"
+        )
 
     @meta(Subject(domain=Domain.PROXY_AUTH))
     def test_parallel_signups_for_one_email_create_exactly_one_account(
@@ -152,27 +246,26 @@ class TestSelfSignup:
     def test_customer_cannot_reach_the_proxy_admin_or_other_tenants(
         self, signup_client: SelfSignupClient, resources: ResourceManager, customer: SignedUp
     ) -> None:
+        """Each target is a real row, checked before the probes, so a refusal can only come from the tenant checks and
+        never from the target being missing. The proxy admin row is made by the admin's own dashboard sign-in."""
         source: Final = fresh_source()
         session: Final = customer.claims.key
         org: Final = customer.organization_id
         team_id: Final = signup_client.create_team(session, source, org)
         resources.defer(lambda: signup_client.delete_team(team_id))
+        other_tenant: Final = signup_client.signed_up(fresh_email("other-tenant"), fresh_source())
+        resources.defer(
+            lambda: signup_client.delete_account((other_tenant.claims.user_id,), other_tenant.organization_id)
+        )
+        proxy_admin: Final = signup_client.sign_in(UI_USERNAME, UI_PASSWORD, fresh_source())
 
-        assert_auth_denied(
-            signup_client.post_as(
-                session,
-                source,
-                "/organization/member_add",
-                OrgMemberAddBody(
-                    organization_id=org, member=(OrgMemberAddEntry(user_id=PROXY_ADMIN_ID, role="org_admin"),)
-                ),
-            ),
-            "adding the proxy admin to the customer's org",
+        _assert_customer_cannot_pull_in(
+            signup_client, customer, source, team_id, "the proxy admin", proxy_admin.user_id
         )
-        invitation: Final = signup_client.post_as(
-            session, source, "/invitation/new", InvitationNewBody(user_id=PROXY_ADMIN_ID)
+        _assert_customer_cannot_pull_in(
+            signup_client, customer, source, team_id, "another tenant's admin", other_tenant.claims.user_id
         )
-        assert invitation.status_code == 400, f"a reset link for the proxy admin must be refused: {invitation.body}"
+
         audit: Final = signup_client.audit_as(session, source, org)
         assert audit.status_code in (401, 403), (
             f"/audit reads every tenant's log and must be refused: {audit.status_code}"
@@ -186,19 +279,10 @@ class TestSelfSignup:
             ),
             "creating users in the customer's org through /user/new",
         )
-        team_add: Final = signup_client.post_as(
-            session,
-            source,
-            "/team/member_add",
-            TeamMemberAddBody(team_id=team_id, member=(TeamMemberEntry(user_id=PROXY_ADMIN_ID, role="user"),)),
-        )
-        assert team_add.status_code == 403, (
-            f"the proxy admin is outside the team's org: {team_add.status_code} {team_add.body}"
-        )
-
         assert signup_client.organization_member_ids(org) == {customer.claims.user_id}, (
             "none of the refused calls may have added anyone to the customer's organization"
         )
+        assert signup_client.organization_member_ids(other_tenant.organization_id) == {other_tenant.claims.user_id}
 
     @meta(Subject(domain=Domain.PROXY_AUTH))
     def test_invited_teammate_claims_the_link_and_works_inside_the_org(

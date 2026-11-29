@@ -37,6 +37,7 @@ from models import (
     UiLoginResponse,
     UserDeleteBody,
     UserDeleteResponse,
+    UserInfoParams,
 )
 from proxy_client import ProxyClient
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -214,6 +215,15 @@ class UserListTotal(_Frozen):
     total: int
 
 
+class OrgBudgetUpdateBody(_Frozen):
+    organization_id: str
+    max_budget: float
+
+
+class OrgBudgetUpdateResponse(_Frozen):
+    organization_id: str
+
+
 def fresh_source() -> str:
     """A random client address in 100.64.0.0/10, so no earlier run has spent sign-up attempts from it."""
     return f"100.{64 + secrets.randbelow(64)}.{secrets.randbelow(256)}.{1 + secrets.randbelow(254)}"
@@ -363,12 +373,35 @@ class SelfSignupClient:
         )
 
     @step("Send /chat/completions to {model} with the customer's key")
-    def chat_status(self, key: str, model: str) -> int:
+    def chat(self, key: str, model: str) -> StreamingResponse:
         return self.proxy.transport.send(
             "/chat/completions",
             headers=self.proxy.transport.bearer(key),
-            json=ChatBody(model=model, messages=[ChatMessage(role="user", content="say hello")]),
-        ).status_code
+            json=ChatBody(model=model, messages=[ChatMessage(role="user", content=f"say hello {unique_marker()}")]),
+        )
+
+    def chat_status(self, key: str, model: str) -> int:
+        return self.chat(key, model).status_code
+
+    @step("Set the organization's budget to {max_budget} as the proxy admin")
+    def set_organization_budget(self, organization_id: str, max_budget: float) -> None:
+        _ = unwrap(
+            self.proxy.transport.patch(
+                "/organization/update",
+                headers=self.proxy.transport.master,
+                json=OrgBudgetUpdateBody(organization_id=organization_id, max_budget=max_budget),
+                response_type=OrgBudgetUpdateResponse,
+            )
+        )
+
+    @step("Check as the proxy admin that the user {user_id} exists")
+    def user_exists(self, user_id: str) -> bool:
+        return (
+            self.proxy.transport.probe(
+                "/user/info", params=UserInfoParams(user_id=user_id), headers=self.proxy.transport.master
+            ).status_code
+            == 200
+        )
 
     @step("Invite {email} into the organization as {role}")
     def member_invite(

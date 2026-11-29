@@ -2,22 +2,14 @@
 # Sign-up needs a declared proxy topology, so trusted_proxy_ranges names the pytest host; the tests then pose as
 # distinct clients through X-Forwarded-For. Run it with 2 workers so the throttles are proven across processes:
 #   litellm --config tests/e2e/gateway/self_signup_ci_config.yml --port 4000 --num_workers 2
-# The tier named here is created by the tests through /rate_limit_tier/new when it does not exist yet.
-model_list:
-  - model_name: e2e-signup-fast
-    litellm_params:
-      model: openai/gpt-4o-mini
-      api_key: sk-mock-not-a-real-key
-      mock_response: "hello from the fast mock"
-  - model_name: e2e-signup-smart
-    litellm_params:
-      model: openai/gpt-4o
-      api_key: sk-mock-not-a-real-key
-      mock_response: "hello from the smart mock"
+# The tier named here is created by the tests through /rate_limit_tier/new when it does not exist yet. The model names
+# self_signup.models grants are registered per test through /model/new on real OpenAI deployments, so the proxy needs
+# OPENAI_API_KEY in its environment.
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
   coordination_redis:
     host: os.environ/REDIS_HOST
     port: os.environ/REDIS_PORT
