@@ -86,8 +86,8 @@ async def _sign_up(
 
 def test_forwarded_addresses_are_ignored_without_trusted_proxy_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RETAIL_TRUSTED_PROXY_RANGES", raising=False)
-    direct: Final = signup_source_hash(_request("192.0.2.10"))
-    assert signup_source_hash(_request("192.0.2.10", "198.51.100.99")) == direct
+    direct: Final = signup_source_hash(_request("192.0.2.10"), {})
+    assert signup_source_hash(_request("192.0.2.10", "198.51.100.99"), {}) == direct
     assert "192.0.2.10" not in direct
 
 
@@ -95,7 +95,9 @@ def test_forwarded_addresses_are_ignored_from_a_peer_outside_the_trusted_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", "172.16.0.0/12")
-    assert signup_source_hash(_request("192.0.2.10", "198.51.100.99")) == signup_source_hash(_request("192.0.2.10"))
+    assert signup_source_hash(_request("192.0.2.10", "198.51.100.99"), {}) == signup_source_hash(
+        _request("192.0.2.10"), {}
+    )
 
 
 @pytest.mark.parametrize("configured", ("not-a-range", "172.16.0.0/12,", "172.16.0.0/12, nonsense"))
@@ -103,24 +105,43 @@ def test_an_invalid_trusted_proxy_setting_trusts_no_forwarded_address(
     monkeypatch: pytest.MonkeyPatch, configured: str
 ) -> None:
     monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", configured)
-    assert signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1")) == signup_source_hash(
-        _request(DOCKER_GATEWAY, "198.51.100.2")
+    native: Final = {"trusted_proxy_ranges": ["172.16.0.0/12"]}
+    assert signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1"), native) == signup_source_hash(
+        _request(DOCKER_GATEWAY, "198.51.100.2"), native
     )
 
 
 def test_a_trusted_proxy_peer_buckets_by_the_forwarded_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", "10.0.0.0/8, 172.16.0.0/12")
-    first: Final = signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1"))
-    assert first != signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.2"))
-    assert first == signup_source_hash(_request("10.1.2.3", "198.51.100.1"))
-    assert first == signup_source_hash(_request(DOCKER_GATEWAY, "203.0.113.66, 198.51.100.1"))
+    first: Final = signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1"), {})
+    assert first != signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.2"), {})
+    assert first == signup_source_hash(_request("10.1.2.3", "198.51.100.1"), {})
+    assert first == signup_source_hash(_request(DOCKER_GATEWAY, "203.0.113.66, 198.51.100.1"), {})
+
+
+def test_the_native_trusted_proxy_ranges_apply_when_the_sign_up_override_is_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RETAIL_TRUSTED_PROXY_RANGES", raising=False)
+    native: Final = {"trusted_proxy_ranges": ["172.16.0.0/12"]}
+    first: Final = signup_source_hash(_request(DOCKER_GATEWAY, "203.0.113.66, 198.51.100.1"), native)
+    assert first == signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1"), native)
+    assert first != signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.2"), native)
+
+
+def test_the_sign_up_override_replaces_the_native_trusted_proxy_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", "10.0.0.0/8")
+    native: Final = {"trusted_proxy_ranges": ["172.16.0.0/12"]}
+    assert signup_source_hash(_request(DOCKER_GATEWAY, "198.51.100.1"), native) == signup_source_hash(
+        _request(DOCKER_GATEWAY, "198.51.100.2"), native
+    )
 
 
 def test_ipv6_clients_in_one_64_share_a_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", "172.16.0.0/12")
-    first: Final = signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:2::1"))
-    assert first == signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:2:ffff::9"))
-    assert first != signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:3::1"))
+    first: Final = signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:2::1"), {})
+    assert first == signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:2:ffff::9"), {})
+    assert first != signup_source_hash(_request(DOCKER_GATEWAY, "2001:db8:1:3::1"), {})
 
 
 @pytest.mark.parametrize(("configured", "expected"), (("", 60), ("25", 25), ("0", 60), ("-3", 60), ("ten", 60)))
@@ -132,11 +153,17 @@ def test_the_global_hourly_limit_accepts_only_positive_integers(
 
 
 @pytest.mark.asyncio
-async def test_clients_behind_the_reverse_proxy_get_their_own_source_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", "172.16.0.0/12")
+@pytest.mark.parametrize(
+    ("override", "settings"),
+    (("172.16.0.0/12", NO_BREACH_CHECK), ("", {**NO_BREACH_CHECK, "trusted_proxy_ranges": ["172.16.0.0/12"]})),
+)
+async def test_clients_behind_the_reverse_proxy_get_their_own_source_budget(
+    monkeypatch: pytest.MonkeyPatch, override: str, settings: Mapping[str, object]
+) -> None:
+    monkeypatch.setenv("RETAIL_TRUSTED_PROXY_RANGES", override)
     monkeypatch.setenv("RETAIL_SIGNUP_GLOBAL_HOURLY_LIMIT", "100")
     database: Final = _SignupDatabase()
-    async with _client(database, DOCKER_GATEWAY) as client:
+    async with _client(database, DOCKER_GATEWAY, settings) as client:
         first_client: Final = [await _sign_up(client, f"a{n}@example.com", "198.51.100.1") for n in range(6)]
         second_client: Final = await _sign_up(client, "b@example.com", "198.51.100.2")
     assert first_client == [201] * 5 + [429]

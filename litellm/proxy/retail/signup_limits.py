@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import os
+from collections.abc import Mapping
 from typing import Final
 
 import psycopg
@@ -27,15 +28,14 @@ _UPSERT_ATTEMPT: Final = """INSERT INTO retail_signup_limits(source_hash,attempt
    RETURNING attempts"""
 
 
-def trusted_proxy_ranges() -> tuple[str, ...]:
+def trusted_proxy_ranges(general_settings: Mapping[str, object]) -> tuple[str, ...]:
     raw: Final = os.environ.get(TRUSTED_PROXY_RANGES_ENV, "").strip()
-    if not raw:
+    configured: Final = {TRUSTED_PROXY_RANGES_KEY: raw} if raw else general_settings
+    if configured.get(TRUSTED_PROXY_RANGES_KEY) is None:
         return ()
-    declared: Final = declared_proxy_ranges({TRUSTED_PROXY_RANGES_KEY: raw})
+    declared: Final = declared_proxy_ranges(configured)
     if declared is None:
-        verbose_proxy_logger.warning(
-            "%s is not a valid list of ranges; X-Forwarded-For is ignored", TRUSTED_PROXY_RANGES_ENV
-        )
+        verbose_proxy_logger.warning("Trusted proxy ranges for sign-up are invalid; X-Forwarded-For is ignored")
         return ()
     return declared
 
@@ -52,8 +52,8 @@ def global_hourly_limit() -> int:
     return DEFAULT_GLOBAL_HOURLY_LIMIT
 
 
-def signup_source_hash(request: Request) -> str:
-    proxies: Final = trusted_proxy_ranges()
+def signup_source_hash(request: Request, general_settings: Mapping[str, object]) -> str:
+    proxies: Final = trusted_proxy_ranges(general_settings)
     client_ip, _ = resolve_client_ip(
         request, TrustedProxyConfig(use_forwarded_for=bool(proxies), trusted_proxy_cidrs=proxies)
     )

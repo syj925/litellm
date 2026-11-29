@@ -7,6 +7,7 @@ litellm_settings:
     - litellm.proxy.retail.cache_observations.cache_observation_callback
 general_settings:
   enable_chat_ui: true
+  trusted_proxy_ranges: ["172.16.0.0/12"]
   coordination_redis:
     host: os.environ/REDIS_HOST
     port: os.environ/REDIS_PORT

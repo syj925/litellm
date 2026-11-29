@@ -638,7 +638,7 @@ async def signup(
     except ProxyException as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
     try:
-        if not await consume_signup_limit(store, signup_source_hash(request)):
+        if not await consume_signup_limit(store, signup_source_hash(request, settings)):
             raise HTTPException(status_code=429, detail="Too many registration attempts. Try again later")
         if await is_password_breached(password, settings, hibp_client):
             raise HTTPException(status_code=400, detail=breached_password_error().message)
