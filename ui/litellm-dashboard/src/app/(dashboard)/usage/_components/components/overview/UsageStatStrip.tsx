@@ -6,6 +6,7 @@ import { cn } from "@/lib/cva.config";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { dailyTotals, formatCompact, formatLatency, formatUsd, type OverviewTotals } from "./overviewData";
 import { PANEL_INSET_X, Sparkline, Stat } from "./Primitives";
+import { type SpendBudget, spendBudgetHint } from "./spendBudget";
 
 const BRAND = "#2b3fd6";
 
@@ -14,7 +15,7 @@ interface UsageStatStripProps {
   totals: OverviewTotals;
   loading: boolean;
   requestCountsPending: boolean;
-  budget: number | null;
+  budget: SpendBudget;
 }
 
 /** Spend, requests, tokens and averages for a range, each with a daily sparkline. */
@@ -29,12 +30,7 @@ export default function UsageStatStrip({
   return (
     <div className="grid grid-cols-1 overflow-hidden rounded-xl border bg-card sm:grid-cols-2 lg:grid-cols-4 lg:divide-x">
       <StatCell trend={<Sparkline data={daily} dataKey="spend" color={BRAND} className="h-14" />}>
-        <Stat
-          label="Spend"
-          value={formatUsd(totals.spend)}
-          pending={loading}
-          hint={budget ? `of ${formatUsd(budget)} budget` : "No budget set"}
-        />
+        <Stat label="Spend" value={formatUsd(totals.spend)} pending={loading} hint={spendBudgetHint(budget)} />
       </StatCell>
       <StatCell trend={<Sparkline data={daily} dataKey="requests" color={BRAND} className="h-14" />}>
         <Stat label="Total Requests" value={totals.requests.toLocaleString()} pending={requestCountsPending} />

@@ -61,6 +61,31 @@ vi.mock("@/app/(dashboard)/hooks/useDisableBouncingIcon", () => ({
   useDisableBouncingIcon: () => mockUseDisableBouncingIconImpl(),
 }));
 
+const rateLimits = vi.hoisted(() => ({
+  organizations: [] as { organization_id: string; organization_alias: string | null; can_edit_limits: boolean }[],
+  tierByOrganization: {} as Record<string, { tier_id: string; tier_alias: string | null }>,
+}));
+
+vi.mock("@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers", () => ({
+  useMyRateLimitOrganizations: () => ({ data: rateLimits.organizations }),
+  useOrganizationTierUsage: (organizationId: string) => {
+    const tier = rateLimits.tierByOrganization[organizationId];
+    return { data: organizationId && tier !== undefined ? { tier } : undefined };
+  },
+}));
+
+const customerAuth = (): AuthMock => ({
+  userId: "customer-id",
+  userEmail: "owner@example.com",
+  userRole: "Internal User",
+  userRoleLabel: "Internal User",
+  isViewOnly: false,
+  premiumUser: false,
+  accessToken: "test-token",
+});
+
+const trialOrganization = { organization_id: "org-1", organization_alias: "Trial org", can_edit_limits: true };
+
 vi.mock("@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails", () => ({
   useHealthReadinessDetails: () => ({ data: mockHealthDataImpl() }),
 }));
@@ -96,6 +121,8 @@ describe("SidebarAccountMenu", () => {
       accessToken: "test-token",
     });
     mockIsOrgAdmin = false;
+    rateLimits.organizations = [];
+    rateLimits.tierByOrganization = {};
     mockUseDisableShowPromptsImpl = () => false;
     mockUseDisableBouncingIconImpl = () => false;
     mockHealthDataImpl = () => ({ litellm_version: "1.99.0" });
@@ -189,6 +216,90 @@ describe("SidebarAccountMenu", () => {
     await openMenu(user);
 
     expect(screen.getByText("Standard")).toBeInTheDocument();
+  });
+
+  it("shows a customer their organization's rate-limit tier instead of the license plan", async () => {
+    const user = userEvent.setup();
+    mockUseAuthorizedImpl = customerAuth;
+    rateLimits.organizations = [trialOrganization];
+    rateLimits.tierByOrganization = { "org-1": { tier_id: "tier-trial", tier_alias: "Trial" } };
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getByText("Tier")).toBeInTheDocument();
+    expect(screen.getByText("Trial")).toBeInTheDocument();
+    expect(screen.queryByText("Standard")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the tier id when the customer's tier has no alias", async () => {
+    const user = userEvent.setup();
+    mockUseAuthorizedImpl = customerAuth;
+    rateLimits.organizations = [trialOrganization];
+    rateLimits.tierByOrganization = { "org-1": { tier_id: "tier-trial", tier_alias: null } };
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getByText("tier-trial")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the organization is on no tier", [trialOrganization]],
+    ["the customer is in no organization", []],
+    [
+      "the session is not bound to a single organization",
+      [trialOrganization, { ...trialOrganization, organization_id: "org-2" }],
+    ],
+  ])("hides the Tier row from a customer when %s", async (_, organizations) => {
+    const user = userEvent.setup();
+    mockUseAuthorizedImpl = customerAuth;
+    rateLimits.organizations = organizations;
+    rateLimits.tierByOrganization =
+      organizations.length > 1 ? { "org-1": { tier_id: "tier-trial", tier_alias: "Trial" } } : {};
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.queryByText("Tier")).not.toBeInTheDocument();
+    expect(screen.queryByText("Standard")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial")).not.toBeInTheDocument();
+  });
+
+  it("keeps the license plan for an admin even when they belong to an organization on a tier", async () => {
+    const user = userEvent.setup();
+    rateLimits.organizations = [trialOrganization];
+    rateLimits.tierByOrganization = { "org-1": { tier_id: "tier-trial", tier_alias: "Trial" } };
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getByText("Standard")).toBeInTheDocument();
+    expect(screen.queryByText("Trial")).not.toBeInTheDocument();
+  });
+
+  it("offers a customer only the toggles for content they still see", async () => {
+    const user = userEvent.setup();
+    mockUseAuthorizedImpl = customerAuth;
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getByLabelText("Toggle hide new feature indicators")).toBeInTheDocument();
+    expect(screen.getByLabelText("Toggle hide bouncing icon")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Toggle hide all prompts")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Toggle hide blog posts")).not.toBeInTheDocument();
+  });
+
+  it("offers an admin every display toggle", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    await openMenu(user);
+
+    expect(screen.getByLabelText("Toggle hide new feature indicators")).toBeInTheDocument();
+    expect(screen.getByLabelText("Toggle hide all prompts")).toBeInTheDocument();
+    expect(screen.getByLabelText("Toggle hide blog posts")).toBeInTheDocument();
+    expect(screen.getByLabelText("Toggle hide bouncing icon")).toBeInTheDocument();
   });
 
   it("should display Premium tier for premium users", async () => {

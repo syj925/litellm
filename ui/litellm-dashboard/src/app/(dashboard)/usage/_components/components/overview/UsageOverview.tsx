@@ -11,6 +11,7 @@ import type { DailyData } from "@/components/UsagePage/types";
 import { KeyRound, Users } from "lucide-react";
 import type { OverviewTotals } from "./overviewData";
 import { Panel } from "./Primitives";
+import type { SpendBudget } from "./spendBudget";
 import UsageStatStrip from "./UsageStatStrip";
 import UsageBreakdownChart from "./UsageBreakdownChart";
 
@@ -19,7 +20,7 @@ interface UsageOverviewProps {
   totals: OverviewTotals;
   loading: boolean;
   requestCountsPending: boolean;
-  budget: number | null;
+  budget: SpendBudget;
   subscriptionCosts: ReactNode;
   topKeys: ReactNode;
   topUsers: ReactNode;

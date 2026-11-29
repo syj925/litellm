@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
+import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
+import { sessionOrganization } from "@/app/(dashboard)/hooks/organizations/sessionOrganization";
 import { gatewayDailyActivityCall } from "@/components/networking";
 import { toDailyData } from "@/components/UsagePage/dailyActivityApi";
 import type { DailyData } from "@/components/UsagePage/types";
@@ -13,6 +15,11 @@ import {
   overviewTotals,
   type OverviewTotals,
 } from "@/app/(dashboard)/usage/_components/components/overview/overviewData";
+import {
+  type SpendBudget,
+  userOrOrganizationSpendBudget,
+  userSpendBudget,
+} from "@/app/(dashboard)/usage/_components/components/overview/spendBudget";
 
 export const HOME_USAGE_DAYS = 7;
 
@@ -22,7 +29,7 @@ export interface HomeUsage {
   loading: boolean;
   requestCountsPending: boolean;
   failed: boolean;
-  budget: number | null;
+  budget: SpendBudget;
   retry: () => void;
 }
 
@@ -30,6 +37,7 @@ export interface HomeUsage {
 export function useHomeUsage(): HomeUsage {
   const { accessToken, userRole, userId } = useAuthorized();
   const { data: currentUser } = useCurrentUser();
+  const { data: organizations } = useOrganizations();
   const isAdmin = all_admin_roles.includes(userRole || "");
   const [attempt, setAttempt] = useState(0);
   const range = useMemo(() => {
@@ -80,7 +88,9 @@ export function useHomeUsage(): HomeUsage {
     loading,
     requestCountsPending: loading && gateway === null,
     failed,
-    budget: currentUser?.max_budget ?? null,
+    budget: isAdmin
+      ? userSpendBudget(currentUser?.max_budget)
+      : userOrOrganizationSpendBudget(currentUser?.max_budget, sessionOrganization(organizations)),
     retry: () => setAttempt((n) => n + 1),
   };
 }

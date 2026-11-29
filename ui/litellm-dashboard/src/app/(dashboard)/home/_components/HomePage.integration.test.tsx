@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,12 +24,14 @@ const network = vi.hoisted(() => ({
   aggregated: vi.fn(),
   gateway: vi.fn(),
   userInfo: vi.fn(),
+  organizations: vi.fn(),
 }));
 vi.mock("@/components/networking", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/networking")>()),
   dailyActivityAggregatedCall: (...args: unknown[]) => network.aggregated(...args),
   gatewayDailyActivityCall: (...args: unknown[]) => network.gateway(...args),
   userGetInfoV2: (...args: unknown[]) => network.userInfo(...args),
+  organizationListCall: (...args: unknown[]) => network.organizations(...args),
   getProxyBaseUrl: () => "http://proxy.test",
 }));
 
@@ -117,7 +119,8 @@ describe("HomePage", () => {
     auth.userRole = all_admin_roles[0]!;
     network.aggregated.mockReset().mockResolvedValue(activity);
     network.gateway.mockReset().mockResolvedValue({ total_successful_requests: 0, total_failed_requests: 0 });
-    network.userInfo.mockReset().mockResolvedValue({ user_info: { max_budget: null } });
+    network.userInfo.mockReset().mockResolvedValue({ user_id: "u1", max_budget: null });
+    network.organizations.mockReset().mockResolvedValue([]);
     blogPosts.posts = [post("Post one", "2026-10-09"), post("mid", "2026-10-06", ["day 0 support"])];
     vi.stubGlobal("fetch", vi.fn(fakeFetch));
   });
@@ -234,5 +237,49 @@ describe("HomePage", () => {
     const updates = screen.getByTestId("home-updates");
     expect(await within(updates).findByRole("link", { name: /post one/i })).toHaveAttribute("href", "https://x/1");
     expect(fetch).toHaveBeenCalledWith("http://proxy.test/public/litellm_blog_posts");
+  });
+
+  describe("for a customer", () => {
+    const budgetedOrganization = { organization_id: "org-1", spend: 2.5, litellm_budget_table: { max_budget: 10 } };
+    const blogFetches = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => requestUrl(input).includes("/public/litellm_blog_posts"));
+
+    beforeEach(() => {
+      auth.userRole = "Internal User";
+    });
+
+    it("leaves out the LiteLLM What's new cards and Updates feed, and never fetches the blog", async () => {
+      blogPosts.posts = [post("new", "2026-10-11", ["day 0 support"])];
+      renderHome();
+      expect(await screen.findByText("$501.74")).toBeInTheDocument();
+      expect(screen.getByTestId("home-leaderboard")).toBeInTheDocument();
+      expect(screen.queryByTestId("home-whats-new")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("home-updates")).not.toBeInTheDocument();
+      expect(blogFetches()).toHaveLength(0);
+    });
+
+    it("shows the organization's spend and budget when the user has no budget of their own", async () => {
+      network.organizations.mockResolvedValue([budgetedOrganization]);
+      renderHome();
+      expect(await screen.findByText("$2.50 of $10.00 organization budget")).toBeInTheDocument();
+      expect(screen.queryByText("No budget set")).not.toBeInTheDocument();
+    });
+
+    it("keeps the user's own budget when they have one", async () => {
+      network.userInfo.mockResolvedValue({ user_id: "u1", max_budget: 50 });
+      network.organizations.mockResolvedValue([budgetedOrganization]);
+      renderHome();
+      expect(await screen.findByText("of $50.00 budget")).toBeInTheDocument();
+    });
+  });
+
+  it("keeps an admin's own budget hint even when the deployment has a single budgeted organization", async () => {
+    network.organizations.mockResolvedValue([
+      { organization_id: "org-1", spend: 2.5, litellm_budget_table: { max_budget: 10 } },
+    ]);
+    renderHome();
+    expect(await screen.findByText("$501.74")).toBeInTheDocument();
+    await waitFor(() => expect(network.organizations).toHaveBeenCalled());
+    expect(screen.getByText("No budget set")).toBeInTheDocument();
   });
 });

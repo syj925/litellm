@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { OverviewTotals } from "./overviewData";
+import { NO_BUDGET } from "./spendBudget";
 import UsageStatStrip from "./UsageStatStrip";
 
 const totals: OverviewTotals = {
@@ -24,7 +25,7 @@ const defaultProps = {
   totals,
   loading: false,
   requestCountsPending: false,
-  budget: null,
+  budget: NO_BUDGET,
 };
 
 describe("UsageStatStrip token breakdown", () => {

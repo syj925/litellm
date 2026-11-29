@@ -8,6 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Page } from "@/components/shared/Page";
 import { PageHeader, PageHeaderControls, PageHeaderTitle } from "@/components/shared/PageHeader";
 import { uiHref } from "@/utils/uiHref";
+import { isAdminRole } from "@/utils/roles";
+import { cn } from "@/lib/cva.config";
 import { LiteAdminHome } from "@/components/liteadmin/LiteAdmin";
 import { Leaderboard, useBreakdown } from "@/app/(dashboard)/usage/_components/components/overview/BreakdownChart";
 import { Panel } from "@/app/(dashboard)/usage/_components/components/overview/Primitives";
@@ -20,11 +22,48 @@ import { HOME_USAGE_DAYS, useHomeUsage } from "./useHomeUsage";
 
 const LEADERBOARD = { metric: "tokens", dimension: "model_groups" } as const;
 
-export default function HomePage() {
-  const { isViewOnly } = useAuthorized();
-  const usage = useHomeUsage();
+function WhatsNew() {
   const blog = useBlogPosts();
   const launches = latestLaunches(blog.data?.posts ?? []);
+  if (!blog.isLoading && launches.length === 0) return null;
+  return (
+    <section aria-labelledby="home-whats-new" data-testid="home-whats-new" className="flex flex-col gap-3">
+      <div>
+        <h2 id="home-whats-new" className="flex items-center gap-2 text-lg font-semibold">
+          <Sparkles className="size-4 text-muted-foreground" />
+          What&apos;s new in LiteLLM?
+        </h2>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {blog.isLoading &&
+          [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-xl" data-testid="home-whats-new-loading" />)}
+        {launches.map((post) => {
+          const provider = cardProvider(post);
+          return (
+            <a key={post.url} href={post.url} target="_blank" rel="noopener noreferrer" className="group">
+              <Card className="h-full gap-3 px-4 py-4 transition-colors hover:bg-muted/40">
+                <div className="flex size-9 items-center justify-center rounded-md bg-muted">
+                  {provider ? <Logo provider={provider} className="size-5" /> : <Rocket className="size-4" />}
+                </div>
+                <div className="line-clamp-2 text-base font-semibold leading-tight">{cardTitle(post)}</div>
+                <p className="m-0 line-clamp-3 text-sm text-muted-foreground">{cardSummary(post)}</p>
+                <div className="mt-auto flex items-center justify-between pt-1 text-xs text-muted-foreground">
+                  <span>{formatPublishedOn(post.date)}</span>
+                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </Card>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export default function HomePage() {
+  const { isViewOnly, userRole } = useAuthorized();
+  const isOperator = isAdminRole(userRole);
+  const usage = useHomeUsage();
   const { series, ranking } = useBreakdown(usage.results, LEADERBOARD, 8);
 
   return (
@@ -62,42 +101,9 @@ export default function HomePage() {
         )}
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(16rem,1fr)]">
+      <div className={cn("grid gap-6", isOperator && "xl:grid-cols-[minmax(0,3fr)_minmax(16rem,1fr)]")}>
         <div className="flex min-w-0 flex-col gap-6">
-          {(blog.isLoading || launches.length > 0) && (
-            <section aria-labelledby="home-whats-new" data-testid="home-whats-new" className="flex flex-col gap-3">
-              <div>
-                <h2 id="home-whats-new" className="flex items-center gap-2 text-lg font-semibold">
-                  <Sparkles className="size-4 text-muted-foreground" />
-                  What&apos;s new in LiteLLM?
-                </h2>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-3">
-                {blog.isLoading &&
-                  [0, 1, 2].map((i) => (
-                    <Skeleton key={i} className="h-40 rounded-xl" data-testid="home-whats-new-loading" />
-                  ))}
-                {launches.map((post) => {
-                  const provider = cardProvider(post);
-                  return (
-                    <a key={post.url} href={post.url} target="_blank" rel="noopener noreferrer" className="group">
-                      <Card className="h-full gap-3 px-4 py-4 transition-colors hover:bg-muted/40">
-                        <div className="flex size-9 items-center justify-center rounded-md bg-muted">
-                          {provider ? <Logo provider={provider} className="size-5" /> : <Rocket className="size-4" />}
-                        </div>
-                        <div className="line-clamp-2 text-base font-semibold leading-tight">{cardTitle(post)}</div>
-                        <p className="m-0 line-clamp-3 text-sm text-muted-foreground">{cardSummary(post)}</p>
-                        <div className="mt-auto flex items-center justify-between pt-1 text-xs text-muted-foreground">
-                          <span>{formatPublishedOn(post.date)}</span>
-                          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                        </div>
-                      </Card>
-                    </a>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+          {isOperator && <WhatsNew />}
 
           <Panel
             title="Leaderboard"
@@ -115,7 +121,7 @@ export default function HomePage() {
           </Panel>
         </div>
 
-        <UpdatesFeed className="self-start" />
+        {isOperator && <UpdatesFeed className="self-start" />}
       </div>
     </Page>
   );

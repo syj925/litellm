@@ -1,6 +1,11 @@
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import useIsOrgAdmin from "@/app/(dashboard)/hooks/useIsOrgAdmin";
 import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails";
+import { sessionOrganization } from "@/app/(dashboard)/hooks/organizations/sessionOrganization";
+import {
+  useMyRateLimitOrganizations,
+  useOrganizationTierUsage,
+} from "@/app/(dashboard)/hooks/rateLimitTiers/useRateLimitTiers";
 import { useDisableBlogPosts } from "@/app/(dashboard)/hooks/useDisableBlogPosts";
 import { useDisableBouncingIcon } from "@/app/(dashboard)/hooks/useDisableBouncingIcon";
 import { useDisableLiteAdmin } from "@/app/(dashboard)/hooks/useDisableLiteAdmin";
@@ -81,6 +86,41 @@ const MonoValue: React.FC<{ value: string | null; copyLabel: string }> = ({ valu
   </span>
 );
 
+const PlanTierRow: React.FC<{ premiumUser: boolean | null }> = ({ premiumUser }) => (
+  <InfoRow icon={<Crown className="size-[17px]" />} label="Tier">
+    {premiumUser ? (
+      <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
+        <Crown />
+        Premium
+      </Badge>
+    ) : (
+      <Badge variant="secondary" className="gap-1" title="Upgrade to Premium for advanced features">
+        <Crown />
+        Standard
+      </Badge>
+    )}
+  </InfoRow>
+);
+
+const OrganizationTierRow: React.FC = () => {
+  const organization = sessionOrganization(useMyRateLimitOrganizations().data);
+  const tier = useOrganizationTierUsage(organization?.organization_id ?? "").data?.tier;
+  if (!tier) return null;
+  return (
+    <InfoRow icon={<Crown className="size-[17px]" />} label="Tier">
+      <Badge variant="secondary" className="gap-1">
+        <Crown />
+        {tier.tier_alias || tier.tier_id}
+      </Badge>
+    </InfoRow>
+  );
+};
+
+const CUSTOMER_HIDDEN_TOGGLES: ReadonlySet<string> = new Set(["disableShowPrompts", "disableBlogPosts"]);
+
+const togglesFor = <T extends { key: string }>(toggles: readonly T[], isOperator: boolean): readonly T[] =>
+  isOperator ? toggles : toggles.filter((toggle) => !CUSTOMER_HIDDEN_TOGGLES.has(toggle.key));
+
 const useAccountRoleLabel = (sessionRole: string, adminRoleLabel: string, isViewOnly: boolean): string => {
   const isOrgAdmin = useIsOrgAdmin();
   return isAdminRole(sessionRole) ? adminRoleLabel : customerRoleLabel(isOrgAdmin, isViewOnly);
@@ -103,6 +143,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
     loginMethod,
   } = useAuthorized();
   const userRole = useAccountRoleLabel(role, userRoleLabel, isViewOnly);
+  const isOperator = isAdminRole(role);
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const { data: healthData } = useHealthReadinessDetails(accessToken, role);
@@ -123,7 +164,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
     emitLocalStorageChange(key);
   };
 
-  const toggles = [
+  const allToggles = [
     {
       key: "disableShowNewBadge",
       label: "Hide New Feature Indicators",
@@ -153,6 +194,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
       onCheckedChange: (checked: boolean) => setFlag("disableBouncingIcon", checked),
     },
   ];
+  const toggles = togglesFor(allToggles, isOperator);
 
   const seed = userEmail || userId || "user";
   const initials = initialsFromIdentity(userEmail, userId);
@@ -218,19 +260,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
         </div>
 
         <div className="flex flex-col px-3 py-2">
-          <InfoRow icon={<Crown className="size-[17px]" />} label="Tier">
-            {premiumUser ? (
-              <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
-                <Crown />
-                Premium
-              </Badge>
-            ) : (
-              <Badge variant="secondary" className="gap-1" title="Upgrade to Premium for advanced features">
-                <Crown />
-                Standard
-              </Badge>
-            )}
-          </InfoRow>
+          {isOperator ? <PlanTierRow premiumUser={premiumUser} /> : <OrganizationTierRow />}
           <InfoRow icon={<ShieldCheck className="size-[17px]" />} label="Role">
             <Badge variant="secondary">{userRole}</Badge>
           </InfoRow>
