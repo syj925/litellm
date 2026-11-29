@@ -192,6 +192,7 @@ from litellm.router_utils.add_retry_fallback_headers import (
     get_fallback_errors_from_headers,
     get_hidden_params_dict,
 )
+from litellm.router_utils.channel_group_filter import CHANNEL_GROUP_METADATA_KEY
 from litellm.router_utils.common_utils import resolve_model_group_alias
 from litellm.router_utils.routing_groups import parse_routing_groups
 from litellm.types.caching import RedisPipelineIncrementOperation
@@ -15373,6 +15374,15 @@ def _responses_routing_kwargs(responses_request: Mapping[str, object] | None) ->
     return {"previous_response_id": previous_response_id} if isinstance(previous_response_id, str) else {}
 
 
+def _count_routing_kwargs(
+    responses_request: Mapping[str, object] | None, channel_group_id: str | None
+) -> dict[str, object]:  # mutable-ok: Router.select takes the request kwargs as a dict
+    return {
+        **_responses_routing_kwargs(responses_request),
+        **({} if channel_group_id is None else {"metadata": {CHANNEL_GROUP_METADATA_KEY: channel_group_id}}),
+    }
+
+
 def _count_drop_policy(deployment: Mapping[str, object] | None, responses_request: Mapping[str, object]) -> DropPolicy:
     litellm_params: Final = as_str_mapping(None if deployment is None else deployment.get("litellm_params")) or {}
     router_defaults: Final[Mapping[str, object]] = (
@@ -15422,6 +15432,7 @@ async def token_counter(
     request: TokenCountRequest,
     call_endpoint: bool = False,
     litellm_call_id: Annotated[str | None, Header(alias=LITELLM_CALL_ID_HEADER)] = None,
+    user_api_key_dict: Annotated[UserAPIKeyAuth | None, Depends(user_api_key_auth)] = None,
 ):
     """
     Args:
@@ -15432,7 +15443,12 @@ async def token_counter(
     Returns:
         TokenCountResponse
     """
-    return await count_request_tokens(request=request, call_endpoint=call_endpoint, litellm_call_id=litellm_call_id)
+    return await count_request_tokens(
+        request=request,
+        call_endpoint=call_endpoint,
+        litellm_call_id=litellm_call_id,
+        channel_group_id=None if user_api_key_dict is None else user_api_key_dict.effective_channel_group_id,
+    )
 
 
 async def count_request_tokens(
@@ -15445,6 +15461,7 @@ async def count_request_tokens(
     responses_request: Mapping[str, object] | None = None,
     litellm_call_id: str | None = None,
     client_oauth_token: str | None = None,
+    channel_group_id: str | None = None,
 ) -> TokenCountResponse:
     call_id: Final = resolve_litellm_call_id(litellm_call_id)
     if request.prompt is None and request.messages is None and request.contents is None:
@@ -15453,7 +15470,7 @@ async def count_request_tokens(
             call_id,
             request.model,
         )
-    routed: Final = await _routed_count_deployment(request.model, responses_request)
+    routed: Final = await _routed_count_deployment(request.model, responses_request, channel_group_id)
     count: Final = _count_request_tokens(
         request=request,
         routed=routed,
@@ -15481,12 +15498,12 @@ async def _with_anthropic_content_errors(count: Awaitable[TokenCountResponse]) -
 
 
 async def _routed_count_deployment(
-    model: str, responses_request: Mapping[str, object] | None
+    model: str, responses_request: Mapping[str, object] | None, channel_group_id: str | None
 ) -> Mapping[str, object] | None:
     if llm_router is None:
         return None
     try:
-        return await llm_router.select(model, dict(_responses_routing_kwargs(responses_request)))
+        return await llm_router.select(model, _count_routing_kwargs(responses_request, channel_group_id))
     except Exception:
         verbose_proxy_logger.exception(
             "litellm.proxy.proxy_server.token_counter(): Exception occured while getting deployment"

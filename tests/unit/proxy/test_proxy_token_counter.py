@@ -253,6 +253,39 @@ async def test_token_counter_leaves_the_routers_deployment_without_the_credentia
 
 
 @pytest.mark.asyncio
+async def test_a_grouped_keys_token_count_routes_only_to_its_groups_deployment(monkeypatch):
+    llm_router = Router(
+        model_list=[
+            {
+                "model_name": "claude",
+                "litellm_params": {"model": "openai/gpt-4o"},
+                "model_info": {"id": "official", "access_groups": ["claude-official"]},
+            },
+            {
+                "model_name": "claude",
+                "litellm_params": {"model": "openai/gpt-4.1"},
+                "model_info": {"id": "bedrock", "access_groups": ["aws-bedrock"]},
+            },
+        ]
+    )
+    monkeypatch.setattr(litellm.proxy.proxy_server, "llm_router", llm_router)
+    request = TokenCountRequest(model="claude", messages=[{"role": "user", "content": "hello"}])
+
+    grouped_key = _grouped_key("aws-bedrock")
+    grouped = {(await token_counter(request=request, user_api_key_dict=grouped_key)).model_used for _ in range(20)}
+    ungrouped = {(await token_counter(request=request)).model_used for _ in range(40)}
+
+    assert grouped == {"gpt-4.1"}
+    assert ungrouped == {"gpt-4o", "gpt-4.1"}
+
+
+def _grouped_key(group_id: str) -> UserAPIKeyAuth:
+    key = UserAPIKeyAuth(api_key="sk-grouped", channel_group_id=group_id)
+    key.effective_channel_group_id = group_id
+    return key
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("call_endpoint", [False, True], ids=["local tokenizer", "provider count api"])
 async def test_token_counter_reads_an_oidc_api_key_only_when_it_calls_the_provider(
     tmp_path, monkeypatch, call_endpoint

@@ -1506,6 +1506,7 @@ class _TokenCounter(Protocol):
         call_endpoint: bool,
         responses_request: Mapping[str, object] | None,
         litellm_call_id: str | None,
+        channel_group_id: str | None,
     ) -> Awaitable[TokenCountResponse]: ...
 
 
@@ -1825,6 +1826,7 @@ async def responses_input_tokens(
             call_endpoint=True,
             responses_request=responses_request,
             litellm_call_id=litellm_call_id,
+            channel_group_id=user_api_key_dict.effective_channel_group_id,
         )
     except ProxyException as e:
         if e.type != _PROVIDER_COUNT_ERROR_TYPE:
