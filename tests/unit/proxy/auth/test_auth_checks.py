@@ -2425,3 +2425,73 @@ async def test_bulk_eviction_clears_the_redis_copies_before_waiting_on_a_wedged_
 
     assert refilled == []
     assert redis.entries == {}
+
+
+_ORG_CEILING_ROUTER: Final = litellm.Router(
+    model_list=[
+        {"model_name": name, "litellm_params": {"model": "openai/gpt-4o-mini", "api_key": "sk-fake"}}
+        for name in ("allowed-model", "other-model")
+    ]
+)
+
+
+async def _common_checks_for_org_key(
+    request_body: dict[str, object], *, org_models: list[str], token: UserAPIKeyAuth
+) -> bool:
+    org: Final = LiteLLM_OrganizationTable(
+        organization_id="org-signup", budget_id="b", models=org_models, created_by="t", updated_by="t"
+    )
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_organizationtable.find_unique = AsyncMock(return_value=org)
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", prisma_client),
+        patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()),
+    ):
+        return await common_checks(
+            request_body=request_body,
+            team_object=None,
+            user_object=LiteLLM_UserTable(user_id="u1", models=[]),
+            end_user_object=None,
+            global_proxy_spend=None,
+            general_settings={},
+            route="/chat/completions",
+            llm_router=_ORG_CEILING_ROUTER,
+            proxy_logging_obj=MagicMock(),
+            valid_token=token,
+            request=MagicMock(spec=Request),
+        )
+
+
+_TEAMLESS_ORG_KEY: Final = UserAPIKeyAuth(token="k1", user_id="u1", org_id="org-signup", models=[])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_body",
+    [{"model": "other-model"}, {"model": "allowed-model", "fallbacks": ["other-model"]}],
+    ids=["model-outside-org", "fallback-outside-org"],
+)
+async def test_a_teamless_key_cannot_call_models_outside_its_orgs_allowlist(request_body: dict[str, object]) -> None:
+    with pytest.raises(ProxyException) as exc_info:
+        await _common_checks_for_org_key(request_body, org_models=["allowed-model"], token=_TEAMLESS_ORG_KEY)
+
+    assert exc_info.value.code == "403"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("org_models", "model"),
+    [(["allowed-model"], "allowed-model"), ([], "other-model")],
+    ids=["model-inside-org", "org-without-allowlist"],
+)
+async def test_a_teamless_key_can_call_models_its_org_allows(org_models: list[str], model: str) -> None:
+    assert await _common_checks_for_org_key({"model": model}, org_models=org_models, token=_TEAMLESS_ORG_KEY) is True
+
+
+@pytest.mark.asyncio
+async def test_a_key_alias_for_a_model_inside_the_org_allowlist_is_allowed() -> None:
+    token: Final = UserAPIKeyAuth(
+        token="k1", user_id="u1", org_id="org-signup", models=[], aliases={"my-alias": "allowed-model"}
+    )
+
+    assert await _common_checks_for_org_key({"model": "my-alias"}, org_models=["allowed-model"], token=token) is True

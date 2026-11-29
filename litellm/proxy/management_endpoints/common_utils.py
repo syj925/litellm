@@ -404,14 +404,20 @@ _INVITABLE_ROLES: Final = frozenset(
 )
 
 
-def non_admin_may_invite(
-    inviter_admin_org_ids: frozenset[str], target: InviteTarget, admin_ids: frozenset[str]
-) -> bool:
+def invite_target_is_unclaimed(target: InviteTarget, admin_ids: frozenset[str]) -> bool:
     return (
         not target.has_password
         and target.sso_user_id is None
         and target.user_role in _INVITABLE_ROLES
         and target.user_id not in admin_ids
+    )
+
+
+def non_admin_may_invite(
+    inviter_admin_org_ids: frozenset[str], target: InviteTarget, admin_ids: frozenset[str]
+) -> bool:
+    return (
+        invite_target_is_unclaimed(target, admin_ids)
         and bool(target.org_ids)
         and target.org_ids <= inviter_admin_org_ids
         and all(org_id is not None and org_id in inviter_admin_org_ids for org_id in target.team_org_ids)
@@ -456,14 +462,21 @@ async def non_admin_invite_allowed(inviter_user_id: str, target_user_id: str, pr
 
 
 async def invitation_still_permitted(
-    created_by: str, target_user_id: str, prisma_client: "PrismaClient", proxy_admin_name: str
+    created_by: str,
+    target_user_id: str,
+    prisma_client: "PrismaClient",
+    proxy_admin_name: str,
+    links_accounts_by_email: bool,
 ) -> bool:
-    if created_by in (proxy_admin_name, target_user_id):
+    if created_by == proxy_admin_name:
         return True
+    if created_by == target_user_id:
+        target: Final = await load_invite_target(target_user_id, prisma_client)
+        return target is not None and invite_target_is_unclaimed(target, proxy_admin_user_ids(os.environ))
     inviter: Final = await UserRepository(prisma_client).table.find_unique(where={"user_id": created_by})
     if inviter is not None and inviter.user_role == LitellmUserRoles.PROXY_ADMIN.value:
         return True
-    return await non_admin_invite_allowed(created_by, target_user_id, prisma_client)
+    return not links_accounts_by_email and await non_admin_invite_allowed(created_by, target_user_id, prisma_client)
 
 
 async def admin_can_invite_user(

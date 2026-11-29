@@ -412,6 +412,7 @@ from litellm.proxy.auth.auth_object_prefetch import AUTH_OBJECTS_TARGET
 from litellm.proxy.auth.auth_utils import (
     MAX_REQUEST_SIZE_MB_SETTING,
     check_response_size_is_safe,
+    identity_provider_links_accounts_by_email,
     is_request_body_safe,
     log_model_access_denial,
     log_once_if_budget_reservation_disabled,
@@ -19239,6 +19240,7 @@ async def claim_onboarding_link(data: InvitationClaim, request: Request):
         target_user_id=invite_obj.user_id,
         prisma_client=prisma_client,
         proxy_admin_name=litellm_proxy_admin_name,
+        links_accounts_by_email=identity_provider_links_accounts_by_email(general_settings_view()),
     ):
         raise HTTPException(status_code=401, detail={"error": "This invitation link is no longer valid."})
 

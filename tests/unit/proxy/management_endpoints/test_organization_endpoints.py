@@ -1749,6 +1749,7 @@ def _invite_wiring(
     verify_access: "Callable[[str, UserAPIKeyAuth], Awaitable[None]] | None" = None,
     max_members_per_org: int = 10,
     max_invites_per_org_per_hour: int = 20,
+    links_accounts_by_email: bool = False,
 ) -> "MemberInviteWiring":
     from litellm.caching.in_memory_cache import InMemoryCache
     from litellm.proxy.auth.signup_throttle import FixedWindowCounter
@@ -1770,6 +1771,7 @@ def _invite_wiring(
         },
         verify_access=verify_access or allow,
         clock=lambda: _INVITE_NOW,
+        links_accounts_by_email=links_accounts_by_email,
     )
 
 
@@ -1829,6 +1831,36 @@ async def test_member_invite_creates_the_account_membership_and_link(
         link["id"],
         link["expires_at"],
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("caller_role", "created"),
+    [("internal_user", False), ("proxy_admin", True)],
+    ids=["org-admin", "proxy-admin"],
+)
+async def test_member_invite_while_an_email_matching_identity_provider_is_configured_is_proxy_admin_only(
+    caller_role: str, created: bool
+) -> None:
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.management_endpoints.organization_endpoints import organization_member_invite
+    from tests.unit.repositories.test_account_repository import FakePrismaClient
+
+    client: Final = FakePrismaClient()
+    invite = organization_member_invite(
+        data=_invite_request(),
+        user_api_key_dict=UserAPIKeyAuth(user_id="owner-1", user_role=caller_role),
+        wiring=_invite_wiring(client, links_accounts_by_email=True),
+    )
+
+    if created:
+        await invite
+    else:
+        with pytest.raises(HTTPException) as exc_info:
+            await invite
+        assert exc_info.value.status_code == 403
+    assert len(client.db.litellm_usertable.rows) == (1 if created else 0)
+    assert len(client.db.litellm_invitationlink.rows) == (1 if created else 0)
 
 
 @pytest.mark.asyncio

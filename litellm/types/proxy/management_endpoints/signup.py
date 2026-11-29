@@ -59,6 +59,8 @@ def _enabled_as_bool(raw: object) -> object:
         settings: Final = _RAW_SETTINGS.validate_python(raw)
     except ValidationError:
         return raw
+    if "enabled" not in settings:
+        return {**settings, "enabled": False}
     enabled: Final = settings.get("enabled")
     flag: Final = _BOOLEAN_STRINGS.get(enabled.strip().lower()) if isinstance(enabled, str) else None
     if flag is None:

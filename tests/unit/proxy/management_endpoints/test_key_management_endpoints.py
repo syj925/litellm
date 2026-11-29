@@ -23652,13 +23652,27 @@ async def test_a_service_account_key_on_an_orgless_team_binds_new_keys_to_its_ow
     assert saved["organization_id"] == "org-1"
 
 
+@pytest.mark.parametrize("general_settings", [_SELF_SIGNUP_ON, MappingProxyType({})], ids=["signup-on", "signup-off"])
 @pytest.mark.asyncio
-async def test_a_service_account_key_without_an_org_cannot_make_keys_while_signup_is_on():
+async def test_a_service_account_key_of_an_orgless_team_keeps_making_unbound_team_keys(
+    general_settings: Mapping[str, object],
+):
+    saved: Final = await _generate_key_as(
+        None,
+        caller_key=UserAPIKeyAuth(user_id=None, team_id="t1", api_key="sk-sa"),
+        team_table=_ORGLESS_TEAM,
+        general_settings=general_settings,
+    )
+
+    assert "organization_id" not in saved
+
+
+@pytest.mark.asyncio
+async def test_an_unowned_key_without_a_team_or_org_cannot_make_keys_while_signup_is_on():
     with pytest.raises(HTTPException) as exc:
         await _generate_key_as(
             None,
-            caller_key=UserAPIKeyAuth(user_id=None, team_id="t1", api_key="sk-sa"),
-            team_table=_ORGLESS_TEAM,
+            caller_key=UserAPIKeyAuth(user_id=None, api_key="sk-unowned"),
             general_settings=_SELF_SIGNUP_ON,
         )
 
@@ -23666,11 +23680,7 @@ async def test_a_service_account_key_without_an_org_cannot_make_keys_while_signu
 
 
 @pytest.mark.asyncio
-async def test_a_service_account_key_without_an_org_keeps_making_unbound_keys_while_signup_is_off():
-    saved: Final = await _generate_key_as(
-        None,
-        caller_key=UserAPIKeyAuth(user_id=None, team_id="t1", api_key="sk-sa"),
-        team_table=_ORGLESS_TEAM,
-    )
+async def test_an_unowned_key_without_a_team_or_org_keeps_making_unbound_keys_while_signup_is_off():
+    saved: Final = await _generate_key_as(None, caller_key=UserAPIKeyAuth(user_id=None, api_key="sk-unowned"))
 
     assert "organization_id" not in saved

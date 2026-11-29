@@ -603,7 +603,9 @@ def _prisma_with_memberships(user: MagicMock, *organization_ids: str) -> MagicMo
     return prisma
 
 
-async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> str:
+async def _claim(
+    prisma: MagicMock, mock_generate_key: AsyncMock, general_settings: Mapping[str, object] = _POLICY_NO_BREACH_CHECK
+) -> str:
     from litellm.proxy.proxy_server import claim_onboarding_link
 
     data = InvitationClaim(invitation_link="invite-abc", user_id="user-123", password="NewP@ssw0rd123")
@@ -612,7 +614,7 @@ async def _claim(prisma: MagicMock, mock_generate_key: AsyncMock) -> str:
         patch("litellm.proxy.proxy_server.prisma_client", prisma),
         patch("litellm.proxy.proxy_server.master_key", "sk-test"),
         patch(  # test-quality-ok: claim_onboarding_link reads proxy_server module globals; no injection seam
-            "litellm.proxy.proxy_server.general_settings", _POLICY_NO_BREACH_CHECK
+            "litellm.proxy.proxy_server.general_settings", dict(general_settings)
         ),
         patch(  # test-quality-ok: the session key row is written by generate_key_helper_fn; its kwargs are the contract
             "litellm.proxy.auth.login_utils.generate_key_helper_fn", mock_generate_key
@@ -731,6 +733,46 @@ async def test_claim_of_a_link_an_invite_email_issued_in_the_invitees_name_sets_
 
     assert jwt.decode(token, "sk-test", algorithms=["HS256"])["key"] == "sk-generated-key"
     prisma.db.litellm_usertable.update.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("inviter_role", "allowed"),
+    [("internal_user", False), ("proxy_admin", True)],
+    ids=["org-admin-invite", "proxy-admin-invite"],
+)
+async def test_claim_while_jwt_sign_in_is_on_only_honours_proxy_admin_invites(inviter_role: str, allowed: bool) -> None:
+    prisma = _prisma_for_invite_from(inviter_role=inviter_role, target_password=None)
+    claim = _claim(
+        prisma,
+        AsyncMock(return_value={"token": "sk-generated-key"}),
+        {**_POLICY_NO_BREACH_CHECK, "enable_jwt_auth": True},
+    )
+
+    if allowed:
+        await claim
+        prisma.db.litellm_usertable.update.assert_called_once()
+    else:
+        with pytest.raises(HTTPException) as exc_info:
+            await claim
+        assert exc_info.value.status_code == 401
+        prisma.db.litellm_usertable.update.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_claim_of_a_link_issued_in_the_invitees_name_after_they_set_a_password_is_refused() -> None:
+    prisma = _prisma_for_invite_from(inviter_role="internal_user", target_password="scrypt:old-hash")
+    invite = prisma.db.litellm_invitationlink.find_unique.return_value
+    invite.created_by = invite.user_id
+    mock_generate_key = AsyncMock(return_value={"token": "sk-generated-key"})
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _claim(prisma, mock_generate_key)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == {"error": "This invitation link is no longer valid."}
+    prisma.db.litellm_usertable.update.assert_not_called()
+    mock_generate_key.assert_not_called()
 
 
 _NOON: Final = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)

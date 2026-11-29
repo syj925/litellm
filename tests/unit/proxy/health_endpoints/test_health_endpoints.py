@@ -5548,3 +5548,50 @@ async def test_unsaved_chatgpt_account_probe_requires_proxy_admin(
                 await call
             assert error.value.code == "403"
             assert len(upstream.calls) == 0
+
+
+@pytest.mark.asyncio
+async def test_test_connection_refuses_a_team_admin_probing_a_custom_api_base_while_signup_is_on() -> None:
+    from litellm.proxy._types import LiteLLM_TeamTable
+
+    async def find_team(*, where: Mapping[str, str]) -> SimpleNamespace:
+        return SimpleNamespace(
+            model_dump=lambda: LiteLLM_TeamTable(
+                team_id=where["team_id"], members_with_roles=[{"user_id": "team-admin-user", "role": "admin"}]
+            ).model_dump()
+        )
+
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_teamtable.find_unique = AsyncMock(side_effect=find_team)
+    ahealth_check: Final = AsyncMock(return_value={"status": "healthy"})
+
+    with (
+        patch.multiple(  # test-quality-ok: proxy module globals, no injection seam
+            "litellm.proxy.proxy_server",
+            prisma_client=prisma_client,
+            llm_router=None,
+            premium_user=True,
+            general_settings={
+                "self_signup": {"enabled": True, "tier_id": "free", "models": ["gpt-mini"], "max_budget": 0}
+            },
+        ),
+        patch(  # test-quality-ok: the outbound probe is the side effect under test
+            "litellm.proxy.health_endpoints._health_endpoints.litellm.ahealth_check", ahealth_check
+        ),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await health_test_model_connection(
+            request=MagicMock(),
+            mode="chat",
+            litellm_params={"model": "openai/x", "api_base": "http://169.254.169.254/latest/meta-data/"},
+            model_info={"team_id": "own-team"},
+            user_api_key_dict=UserAPIKeyAuth(
+                token="requester-token",
+                user_id="team-admin-user",
+                team_id="own-team",
+                user_role=LitellmUserRoles.INTERNAL_USER,
+            ),
+        )
+
+    assert exc_info.value.status_code == 403
+    ahealth_check.assert_not_awaited()

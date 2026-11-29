@@ -24,6 +24,7 @@ from litellm.proxy._types import (
     UserAPIKeyAuth,
 )
 from litellm.proxy.auth.auth_checks import common_checks
+from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
 from litellm.proxy.utils import ProxyLogging
 
 
@@ -74,7 +75,7 @@ async def test_organization_budget_exceeded_blocks_request():
     mock_proxy_logging.budget_alerts = AsyncMock()
 
     with patch("litellm.proxy.proxy_server.prisma_client") as mock_prisma:
-        with patch("litellm.proxy.proxy_server.user_api_key_cache") as mock_cache:
+        with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
             with patch(
                 "litellm.proxy.auth.auth_checks.get_org_object", new_callable=AsyncMock
             ) as mock_get_org:
@@ -151,7 +152,7 @@ async def test_multiple_teams_exceed_organization_budget():
     mock_proxy_logging.budget_alerts = AsyncMock()
 
     with patch("litellm.proxy.proxy_server.prisma_client") as mock_prisma:
-        with patch("litellm.proxy.proxy_server.user_api_key_cache") as mock_cache:
+        with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
             with patch(
                 "litellm.proxy.auth.auth_checks.get_org_object", new_callable=AsyncMock
             ) as mock_get_org:
@@ -223,7 +224,7 @@ async def test_organization_budget_fields_are_checked():
     )
 
     with patch("litellm.proxy.proxy_server.prisma_client") as mock_prisma:
-        with patch("litellm.proxy.proxy_server.user_api_key_cache") as mock_cache:
+        with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
             with patch(
                 "litellm.proxy.auth.auth_checks.get_org_object", new_callable=AsyncMock
             ) as mock_get_org:
@@ -278,7 +279,7 @@ async def test_both_team_and_org_budget_enforced():
     )
 
     with patch("litellm.proxy.proxy_server.prisma_client") as mock_prisma:
-        with patch("litellm.proxy.proxy_server.user_api_key_cache") as mock_cache:
+        with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
             with pytest.raises(litellm.BudgetExceededError) as exc_info:
                 await common_checks(
                     request_body={"model": "gpt-4"},
@@ -322,7 +323,7 @@ async def test_both_team_and_org_budget_enforced():
     )
 
     with patch("litellm.proxy.proxy_server.prisma_client") as mock_prisma:
-        with patch("litellm.proxy.proxy_server.user_api_key_cache") as mock_cache:
+        with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
             with patch(
                 "litellm.proxy.auth.auth_checks.get_org_object", new_callable=AsyncMock
             ) as mock_get_org:

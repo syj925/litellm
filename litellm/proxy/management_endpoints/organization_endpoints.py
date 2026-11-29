@@ -42,6 +42,7 @@ from litellm.proxy.auth.auth_checks import (
     get_jwt_key_mapping_cache_keys_for_tokens,
     get_user_object,
 )
+from litellm.proxy.auth.auth_utils import identity_provider_links_accounts_by_email
 from litellm.proxy.auth.signup_throttle import FixedWindowCounter, Refused, account_counter, admit_org_invite
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.common_utils.auth_cache_invalidation_pubsub import evict_and_broadcast
@@ -1418,6 +1419,7 @@ class MemberInviteWiring:
     general_settings: Mapping[str, object]
     verify_access: Callable[[str, UserAPIKeyAuth], Awaitable[None]]
     clock: Callable[[], datetime]
+    links_accounts_by_email: bool
 
 
 def get_member_invite_wiring() -> MemberInviteWiring:
@@ -1433,12 +1435,14 @@ def get_member_invite_wiring() -> MemberInviteWiring:
     async def verify_access(organization_id: str, caller: UserAPIKeyAuth) -> None:
         await verify_org_access(organization_id, caller, connected_client)
 
+    general_settings: Final = general_settings_view()
     return MemberInviteWiring(
         invites=AccountRepository(connected_client),
         counter=account_counter(redis_usage_cache),
-        general_settings=general_settings_view(),
+        general_settings=general_settings,
         verify_access=verify_access,
         clock=lambda: datetime.now(timezone.utc),
+        links_accounts_by_email=identity_provider_links_accounts_by_email(general_settings),
     )
 
 
@@ -1477,6 +1481,11 @@ async def organization_member_invite(
     a password. Only proxy admins and admins of the organization may call it. No email is sent: share the link
     `<proxy>/ui/onboarding?invitation_id=<invitation_id>` with the invitee.
     """
+    if wiring.links_accounts_by_email and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "Only a proxy admin can invite people while SSO or JWT sign-in is configured"},
+        )
     await wiring.verify_access(data.organization_id, user_api_key_dict)
     limits: Final = invite_limits(wiring.general_settings)
     admission: Final = await admit_org_invite(wiring.counter, data.organization_id, limits.max_invites_per_org_per_hour)

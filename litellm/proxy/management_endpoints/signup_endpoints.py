@@ -14,6 +14,7 @@ from typing_extensions import assert_never
 from litellm._logging import verbose_proxy_logger
 from litellm.models.rate_limit_tier import LiteLLM_RateLimitTierTable
 from litellm.proxy._types import LitellmUserRoles, ProxyErrorTypes, ProxyException
+from litellm.proxy.auth.auth_utils import jwt_auth_enabled
 from litellm.proxy.auth.ip_address_utils import IPAddressUtils
 from litellm.proxy.auth.login_throttle import declared_proxy_ranges
 from litellm.proxy.auth.login_utils import LoginResult, issue_ui_session_response, mint_password_session
@@ -48,6 +49,7 @@ ClosedReason: TypeAlias = Literal[
     "kill_switch",
     "invalid_config",
     "sso_configured",
+    "jwt_auth_configured",
     "admin_only_ui",
     "no_trusted_proxy_ranges",
     "insecure_http",
@@ -92,6 +94,8 @@ def _closed_reason(
         return "kill_switch"
     if sso_configured:
         return "sso_configured"
+    if jwt_auth_enabled(general_settings):
+        return "jwt_auth_configured"
     if general_settings.get("ui_access_mode") == "admin_only":
         return "admin_only_ui"
     if declared_proxy_ranges(general_settings) is None:
@@ -331,6 +335,7 @@ def raise_signup_closed(closed: SignupClosed) -> NoReturn:
             | "kill_switch"
             | "invalid_config"
             | "sso_configured"
+            | "jwt_auth_configured"
             | "admin_only_ui"
             | "no_trusted_proxy_ranges"
             | "no_database"

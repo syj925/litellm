@@ -1809,6 +1809,9 @@ async def new_team(
             if isinstance(default_organization_id, str):
                 data.organization_id = default_organization_id
 
+        if data.organization_id is None:
+            await _refuse_orgless_team_from_org_member(user_api_key_dict=user_api_key_dict, prisma_client=prisma_client)
+
         # Apply defaults from litellm.default_team_params to null fields.
         # budget_duration alone distinguishes explicit null (a deliberate
         # never-resetting budget, which the default must not override) from omitted.
@@ -3217,6 +3220,20 @@ def _member_lookup(member: Member) -> Mapping[str, object]:
 
 def _belongs_to(user: "prisma_models.LiteLLM_UserTable", organization_id: str) -> bool:
     return any(membership.organization_id == organization_id for membership in user.organization_memberships or ())
+
+
+async def _refuse_orgless_team_from_org_member(
+    user_api_key_dict: UserAPIKeyAuth,
+    prisma_client: PrismaClient,
+) -> None:
+    if user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN or user_api_key_dict.user_id is None:
+        return
+    if await _org_membership_db(prisma_client).find_first(where={"user_id": user_api_key_dict.user_id}) is None:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail={"error": "Pass the organization_id of the organization to create this team in"},
+    )
 
 
 async def _validate_members_in_team_organization(

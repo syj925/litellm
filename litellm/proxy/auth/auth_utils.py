@@ -1711,6 +1711,14 @@ def has_user_setup_sso() -> bool:
     )
 
 
+def jwt_auth_enabled(general_settings: Mapping[str, object]) -> bool:
+    return general_settings.get("enable_jwt_auth") is True
+
+
+def identity_provider_links_accounts_by_email(general_settings: Mapping[str, object]) -> bool:
+    return has_user_setup_sso() or jwt_auth_enabled(general_settings)
+
+
 def _is_google_ready() -> bool:
     return bool(os.getenv("GOOGLE_CLIENT_ID")) and bool(os.getenv("GOOGLE_CLIENT_SECRET"))
 

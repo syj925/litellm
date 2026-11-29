@@ -2676,7 +2676,7 @@ class ModelManagementAuthChecks:
 
         ## Check team model auth
         if model_params.model_info.team_id is not None:
-            if member_operation is not None:
+            if not allow_missing_team:
                 ModelManagementAuthChecks.reject_team_model_write_on_self_signup(user_api_key_dict)
             team_obj_row: Final = await _repo_team_table(prisma_client).find_unique(
                 where={"team_id": model_params.model_info.team_id}

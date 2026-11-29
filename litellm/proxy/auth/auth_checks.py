@@ -1304,6 +1304,20 @@ async def common_checks(
                 key_model_aliases=key_model_aliases_for_auth_check(valid_token),
             )
 
+    if _model and valid_token is not None:
+        await check_org_model_ceiling(
+            models=(
+                *((_model,) if isinstance(_model, str) else _model),
+                *request_fallback_model_names(_typed_request_body(request_body)),
+            ),
+            valid_token=valid_token,
+            team_object=team_object,
+            llm_router=llm_router,
+            prisma_client=prisma_client,
+            user_api_key_cache=user_api_key_cache,
+            proxy_logging_obj=proxy_logging_obj,
+        )
+
     if end_user_object is not None and end_user_object.models:
         with tracer.trace("litellm.proxy.auth.common_checks.can_customer_call_model"):
             if _model:
@@ -5716,6 +5730,7 @@ def can_org_access_model(
     org_object: LiteLLM_OrganizationTable | None,
     llm_router: Router | None,
     team_model_aliases: dict[str, str] | None = None,
+    key_model_aliases: Mapping[str, str] | None = None,
 ) -> Literal[True]:
     """
     Returns True if the team can access a specific model.
@@ -5726,8 +5741,40 @@ def can_org_access_model(
         llm_router=llm_router,
         models=org_object.models if org_object else [],
         team_model_aliases=team_model_aliases,
+        key_model_aliases=key_model_aliases,
         object_type="org",
     )
+
+
+async def check_org_model_ceiling(
+    models: tuple[str, ...],
+    valid_token: UserAPIKeyAuth,
+    team_object: LiteLLM_TeamTable | None,
+    llm_router: Router | None,
+    prisma_client: PrismaClient | None,
+    user_api_key_cache: UserApiKeyCache,
+    proxy_logging_obj: ProxyLogging,
+) -> None:
+    org_id: Final = valid_token.org_id or (team_object.organization_id if team_object is not None else None)
+    if org_id is None or prisma_client is None:
+        return
+    org_object: Final = await get_org_object_for_request(
+        org_id=org_id,
+        prisma_client=prisma_client,
+        user_api_key_cache=user_api_key_cache,
+        parent_otel_span=valid_token.parent_otel_span,
+        proxy_logging_obj=proxy_logging_obj,
+    )
+    if org_object is None or not org_object.models:
+        return
+    for model in models:
+        can_org_access_model(
+            model=model,
+            org_object=org_object,
+            llm_router=llm_router,
+            team_model_aliases=valid_token.team_model_aliases,
+            key_model_aliases=key_model_aliases_for_auth_check(valid_token),
+        )
 
 
 async def can_team_access_model(

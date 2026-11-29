@@ -6604,6 +6604,7 @@ async def test_new_team_max_budget_exceeds_user_max_budget():
     ):
         # Setup basic mocks
         mock_prisma.db.litellm_teamtable.count = AsyncMock(return_value=0)
+        mock_prisma.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
         mock_license.is_team_count_over_limit.return_value = False
         mock_prisma.get_data = AsyncMock(return_value=None)
 
@@ -6673,6 +6674,7 @@ async def test_new_team_max_budget_within_user_limit():
     ):
         # Setup mocks
         mock_prisma.db.litellm_teamtable.count = AsyncMock(return_value=0)
+        mock_prisma.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
         mock_license.is_team_count_over_limit.return_value = False
         mock_prisma.jsonify_team_object = lambda db_data: db_data
         mock_prisma.get_data = AsyncMock(return_value=None)
@@ -7095,6 +7097,7 @@ async def test_new_team_standalone_validates_against_user_models(monkeypatch):
     ):
         # Setup basic mocks
         mock_prisma.db.litellm_teamtable.count = AsyncMock(return_value=0)
+        mock_prisma.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
         mock_license.is_team_count_over_limit.return_value = False
         mock_prisma.get_data = AsyncMock(return_value=None)
 
@@ -7164,6 +7167,7 @@ async def test_new_team_standalone_validates_against_user_budget():
     ):
         # Setup basic mocks
         mock_prisma.db.litellm_teamtable.count = AsyncMock(return_value=0)
+        mock_prisma.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
         mock_license.is_team_count_over_limit.return_value = False
         mock_prisma.get_data = AsyncMock(return_value=None)
 
@@ -12897,6 +12901,7 @@ def test_check_passthrough_routes_caller_permission_team():
 async def test_new_team_blocks_non_admin_passthrough_routes(mock_db_client):
     """A non-proxy-admin cannot self-grant pass-through routes via /team/new."""
     mock_db_client.db.litellm_teamtable.count = AsyncMock(return_value=0)
+    mock_db_client.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
     from fastapi import Request
 
     from litellm.proxy._types import NewTeamRequest, ProxyException
@@ -12975,6 +12980,7 @@ def test_check_disable_global_guardrails_caller_permission_team():
 async def test_new_team_blocks_non_admin_disable_global_guardrails(mock_db_client):
     """A non-proxy-admin cannot opt a team out of global guardrails via /team/new."""
     mock_db_client.db.litellm_teamtable.count = AsyncMock(return_value=0)
+    mock_db_client.db.litellm_organizationmembership.find_first = AsyncMock(return_value=None)
     from fastapi import Request
 
     from litellm.proxy._types import NewTeamRequest, ProxyException
@@ -19634,3 +19640,39 @@ async def test_new_team_only_takes_initial_members_from_the_teams_org(
             )
 
     assert (team_create.await_count, add_members.await_count) == ((1, 1) if allowed else (0, 0))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("caller_membership", "created"),
+    [(SimpleNamespace(user_id="org-admin", organization_id="org-1", user_role="org_admin"), False), (None, True)],
+    ids=["org-admin-without-org-in-body", "caller-without-memberships"],
+)
+async def test_new_team_without_an_organization_is_refused_for_a_caller_in_an_organization(
+    mock_db_client: MagicMock, monkeypatch: pytest.MonkeyPatch, caller_membership: SimpleNamespace | None, created: bool
+) -> None:
+    monkeypatch.setattr(litellm, "default_team_settings", None)
+    monkeypatch.setattr(litellm, "default_team_params", {})
+    team_create: Final = _wire_new_team_prisma(mock_db_client)
+    mock_db_client.db.litellm_organizationmembership.find_first = AsyncMock(return_value=caller_membership)
+
+    with (
+        patch("litellm.proxy.management_endpoints.team_endpoints._check_user_team_limits", new=AsyncMock()),
+        patch(
+            "litellm.proxy.management_endpoints.team_endpoints._add_team_members_to_team",
+            new=AsyncMock(return_value=(MagicMock(), [], [])),
+        ),
+    ):
+        create = new_team(
+            data=NewTeamRequest(team_alias="t"),
+            http_request=MagicMock(spec=Request),
+            user_api_key_dict=UserAPIKeyAuth(user_id="org-admin", user_role=LitellmUserRoles.INTERNAL_USER),
+        )
+        if created:
+            await create
+        else:
+            with pytest.raises(ProxyException) as exc_info:
+                await create
+            assert exc_info.value.code == "403"
+
+    assert team_create.await_count == (1 if created else 0)

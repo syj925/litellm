@@ -1456,7 +1456,7 @@ async def _bind_caller_organization(
     if user_api_key_dict.user_id is None:
         if user_api_key_dict.org_id is not None:
             return data.model_copy(update={"organization_id": user_api_key_dict.org_id})
-        if not self_signup_on:
+        if not self_signup_on or team_table is not None:
             return data
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

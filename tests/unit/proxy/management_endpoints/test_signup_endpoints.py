@@ -263,6 +263,9 @@ def _request(scheme: str) -> Request:
         ),
         pytest.param(_general_settings(), {}, True, True, True, "https", "sso_configured"),
         pytest.param(
+            {**_general_settings(), "enable_jwt_auth": True}, {}, False, True, True, "https", "jwt_auth_configured"
+        ),
+        pytest.param(
             {**_general_settings(), "ui_access_mode": "admin_only"}, {}, False, True, True, "https", "admin_only_ui"
         ),
         pytest.param({"self_signup": SIGNUP_ON}, {}, False, True, True, "https", "no_trusted_proxy_ranges"),
