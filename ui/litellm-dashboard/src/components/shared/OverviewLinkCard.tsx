@@ -27,7 +27,7 @@ export const OverviewLinkCard = ({ title, route, value, hint, children }: Overvi
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{title}</p>
             <div id={detailsId} className="flex flex-col gap-1">
-              <div className="text-2xl font-semibold tabular-nums text-foreground">{value}</div>
+              <div className="text-2xl font-semibold text-foreground">{value}</div>
               {hint !== undefined && <div className="text-xs text-muted-foreground">{hint}</div>}
             </div>
           </div>
