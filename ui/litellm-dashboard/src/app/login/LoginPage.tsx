@@ -240,7 +240,7 @@ function LoginPageContent() {
             <TooltipProvider>
               <div className={styles.formStack}>
                 <div className={styles.heading}>
-                  <h1 className={styles.title}>Login</h1>
+                  <h1 className={styles.title}>Sign in</h1>
                   <p className={styles.description}>Access your account.</p>
                 </div>
 
@@ -325,7 +325,7 @@ function LoginPageContent() {
 
                     <Button type="submit" size="lg" disabled={isLoginLoading} className="w-full">
                       {isLoginLoading && <UiLoadingSpinner className="size-4" role="img" aria-label="loading" />}
-                      {isLoginLoading ? "Logging in..." : "Login"}
+                      {isLoginLoading ? "Signing in..." : "Sign in"}
                     </Button>
 
                     <OrganizationOidcLogin

@@ -1,7 +1,21 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OnboardingForm } from "./OnboardingForm";
+
+const render = (ui: React.ReactElement) =>
+  rtlRender(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      {ui}
+    </QueryClientProvider>,
+  );
+
+const mockRetailRequest = vi.fn();
+vi.mock("@/components/retail/api", () => ({
+  retailKeys: { config: ["retail", "config"] },
+  retailRequest: (...args: unknown[]) => mockRetailRequest(...args),
+}));
 
 const mockUseOnboardingCredentials = vi.fn();
 const mockClaimToken = vi.fn();
@@ -40,14 +54,21 @@ vi.mock("./OnboardingFormBody", () => ({
     variant,
     userEmail,
     claimError,
+    passwordPolicy,
     onSubmit,
   }: {
     variant: string;
     userEmail: string;
     claimError: string | null;
+    passwordPolicy?: { min_length: number };
     onSubmit: (formValues: { password: string }) => void;
   }) => (
-    <div data-testid="form-body" data-variant={variant} data-email={userEmail}>
+    <div
+      data-testid="form-body"
+      data-variant={variant}
+      data-email={userEmail}
+      data-min-length={passwordPolicy?.min_length ?? ""}
+    >
       Form Body
       <button type="button" onClick={() => onSubmit({ password: "NewP@ssw0rd" })}>
         Submit
@@ -60,6 +81,7 @@ vi.mock("./OnboardingFormBody", () => ({
 describe("OnboardingForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRetailRequest.mockResolvedValue({ registration_enabled: false, currency: "USD" });
     document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/ui";
     sessionStorage.clear();
@@ -100,6 +122,30 @@ describe("OnboardingForm", () => {
 
     expect(screen.getByTestId("form-body")).toBeInTheDocument();
     expect(screen.getByTestId("form-body")).toHaveAttribute("data-email", "alice@example.com");
+  });
+
+  it("passes the password policy the gateway enforces to the form body", async () => {
+    mockUseOnboardingCredentials.mockReturnValue({
+      data: { token: "fake-jwt-token" },
+      isLoading: false,
+      isError: false,
+    });
+    mockRetailRequest.mockResolvedValue({
+      registration_enabled: false,
+      currency: "USD",
+      password_policy: {
+        min_length: 16,
+        require_uppercase: true,
+        require_lowercase: true,
+        require_numbers: true,
+        require_special_characters: false,
+      },
+    });
+
+    render(<OnboardingForm variant="signup" />);
+
+    await waitFor(() => expect(screen.getByTestId("form-body")).toHaveAttribute("data-min-length", "16"));
+    expect(mockRetailRequest).toHaveBeenCalledWith("/config", null);
   });
 
   it("should pass variant prop to OnboardingFormBody", () => {

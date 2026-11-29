@@ -7,10 +7,11 @@ import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadine
 
 interface DebugWarningBannerProps {
   accessToken: string | null;
+  userRole: string;
 }
 
-export const DebugWarningBanner: React.FC<DebugWarningBannerProps> = ({ accessToken }) => {
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+export const DebugWarningBanner: React.FC<DebugWarningBannerProps> = ({ accessToken, userRole }) => {
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
 
   // Only show banner if detailed debug mode is explicitly enabled
   if (!healthData?.is_detailed_debug) {

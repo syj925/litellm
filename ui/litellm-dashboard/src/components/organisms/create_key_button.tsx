@@ -26,6 +26,8 @@ import { ChevronDown, Info } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { type Control, useForm, useWatch, type UseFormSetValue } from "react-hook-form";
 import { isProxyAdminRole, rolesWithWriteAccess } from "../../utils/roles";
+import { isProxyDashboardRole } from "@/utils/dashboardAccess";
+import { UiLoadingSpinner } from "@/components/ui/ui-loading-spinner";
 import AgentSelector from "../agent_management/AgentSelector";
 import SkillSelector from "../skills/SkillSelector";
 import AccessGroupSelector from "../common_components/AccessGroupSelector";
@@ -230,6 +232,7 @@ export const fetchUserModels = async (
  */
 const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOpenCreate, prefillData }) => {
   const { accessToken, userId: userID, userRole, premiumUser, isViewOnly } = useAuthorized();
+  const isCustomer = !isProxyDashboardRole(userRole);
   const canEditGuardrails = premiumUser || (userRole != null && rolesWithWriteAccess.includes(userRole));
   const canViewPolicies = useCan("viewPolicies");
   const canViewPrompts = useCan("viewPrompts");
@@ -524,9 +527,6 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
         );
       }
 
-      toast.info("Making API Call");
-      setIsModalVisible(true);
-
       if (built.kind === "agent_not_selected") {
         toast.fromError("Please select an agent");
         return;
@@ -548,7 +548,7 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
 
       setApiKey(response["key"]);
       setCreatedResourcePolicy(readResourcePolicy(response.metadata) ?? resourcePolicy);
-      toast.success("Virtual Key Created");
+      toast.success("API key created");
       form.reset(formDefaults);
       setBudgetLimits([]);
       setTagRateLimits([]);
@@ -735,13 +735,15 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
     <div>
       {userRole && rolesWithWriteAccess.includes(userRole) && !isViewOnly && (
         <Button className="mx-auto" onClick={() => setIsModalVisible(true)} data-testid="create-key-button">
-          + Create New Key
+          {isCustomer ? "Create API key" : "+ Create New Key"}
         </Button>
       )}
-      <Dialog open={isModalVisible} onOpenChange={(open) => !open && handleCancel()}>
+      <Dialog open={isModalVisible && apiKey === null} onOpenChange={(open) => !open && handleCancel()}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[1000px]">
           <DialogHeader>
-            <DialogTitle className="text-xl font-semibold text-foreground">Create New Key</DialogTitle>
+            <DialogTitle className="text-xl font-semibold text-foreground">
+              {isCustomer ? "Create API key" : "Create New Key"}
+            </DialogTitle>
           </DialogHeader>
           <MountedFormProvider value={mountedForm}>
             <form onSubmit={handleSubmit}>
@@ -1936,9 +1938,15 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
                 <Button
                   type="submit"
                   disabled={
-                    isViewOnly || isFormDisabled || !resourceRoutingValid || !modelScopeReady || !resourceModelsValid
+                    isViewOnly ||
+                    isFormDisabled ||
+                    !resourceRoutingValid ||
+                    !modelScopeReady ||
+                    !resourceModelsValid ||
+                    form.formState.isSubmitting
                   }
                 >
+                  {form.formState.isSubmitting && <UiLoadingSpinner className="size-4" aria-hidden />}
                   Create Key
                 </Button>
               </div>
@@ -1969,7 +1977,7 @@ const CreateKey: React.FC<CreateKeyProps> = ({ team, teams, data, addKey, autoOp
         <Dialog open={isModalVisible} onOpenChange={(open) => !open && handleCancel()}>
           <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="grid grid-cols-1 gap-2 w-full">
-              <DialogTitle className="text-lg font-medium text-foreground">Save your Key</DialogTitle>
+              <DialogTitle className="text-lg font-medium text-foreground">Save your API key</DialogTitle>
               {apiKey != null ? (
                 <CreatedKeyDisplay apiKey={apiKey} />
               ) : (

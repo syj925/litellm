@@ -16,6 +16,7 @@ const DISMISS_KEY_PREFIX = "litellm:upgradeBannerDismissed:";
 
 interface UpgradeBannerProps {
   accessToken: string | null;
+  userRole: string;
 }
 
 interface UpgradeBannerViewProps {
@@ -70,8 +71,8 @@ export const UpgradeBannerView: React.FC<UpgradeBannerViewProps> = ({ currentVer
   );
 };
 
-export const UpgradeBanner: React.FC<UpgradeBannerProps> = ({ accessToken }) => {
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+export const UpgradeBanner: React.FC<UpgradeBannerProps> = ({ accessToken, userRole }) => {
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const { data: latestRelease } = useLatestReleaseInfo(accessToken);
   return <UpgradeBannerView currentVersion={healthData?.litellm_version} latestRelease={latestRelease} />;
 };

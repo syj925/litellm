@@ -6,6 +6,7 @@ import SidebarAccountMenu from "./SidebarAccountMenu";
 interface AuthMock {
   userId: string | null;
   userEmail: string | null;
+  userRole?: string;
   userRoleLabel: string;
   premiumUser: boolean;
   accessToken: string;
@@ -15,6 +16,7 @@ interface AuthMock {
 let mockUseAuthorizedImpl: () => AuthMock = () => ({
   userId: "test-user-id",
   userEmail: "test@example.com",
+  userRole: "Admin",
   userRoleLabel: "Admin",
   premiumUser: false,
   accessToken: "test-token",
@@ -81,6 +83,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
@@ -134,6 +137,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: true,
       accessToken: "test-token",
@@ -182,6 +186,32 @@ describe("SidebarAccountMenu", () => {
     expect(screen.queryByTitle("Thanks for using LiteLLM!")).not.toBeInTheDocument();
   });
 
+  it.each(["Internal User", "Internal Viewer", "Org Admin"])(
+    "shows %s their identity and sign-out without vendor branding, plan tier or display toggles",
+    async (role) => {
+      mockUseAuthorizedImpl = () => ({
+        userId: "test-user-id",
+        userEmail: "test@example.com",
+        userRole: role,
+        userRoleLabel: role,
+        premiumUser: false,
+        accessToken: "test-token",
+        loginMethod: "username_password",
+      });
+      const user = userEvent.setup();
+      renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+      await openMenu(user);
+
+      const panel = screen.getByTestId("sidebar-account-menu-panel");
+      expect(screen.getByText("test-user-id")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /change password/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /logout/i })).toBeInTheDocument();
+      expect(panel).not.toHaveTextContent(/LiteLLM|Standard|Premium|Tier|Hide/);
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    },
+  );
+
   it("wires the email row to the shared copy button", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -212,6 +242,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",
@@ -231,6 +262,7 @@ describe("SidebarAccountMenu", () => {
     mockUseAuthorizedImpl = () => ({
       userId: "test-user-id",
       userEmail: "test@example.com",
+      userRole: "Admin",
       userRoleLabel: "Admin",
       premiumUser: false,
       accessToken: "test-token",

@@ -1308,7 +1308,7 @@ describe("CreateKey", () => {
       await submit();
       await createdPayload();
 
-      expect(await screen.findByText("Save your Key")).toBeInTheDocument();
+      expect(await screen.findByText("Save your API key")).toBeInTheDocument();
     });
 
     it("rejects a duplicate alias within the same team without calling the API", async () => {
@@ -1330,13 +1330,21 @@ describe("CreateKey", () => {
       expect(screen.getByRole("dialog", { name: "Create New Key" })).toBeInTheDocument();
     });
 
+    it("calls the button and form Create API key for a customer", async () => {
+      state.authorized = { ...state.authorized, userRole: "Internal User" };
+      renderCreateKey();
+      expect(screen.getByTestId("create-key-button")).toHaveTextContent(/^Create API key$/);
+      await userEvent.click(screen.getByTestId("create-key-button"));
+      expect(await screen.findByRole("dialog", { name: "Create API key" })).toBeInTheDocument();
+    });
+
     it("names the created key dialog", async () => {
       await openModal();
       await nameTheKey();
       await submit();
       await createdPayload();
 
-      expect(await screen.findByRole("dialog", { name: "Save your Key" })).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: "Save your API key" })).toBeInTheDocument();
     });
   });
 

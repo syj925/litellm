@@ -24,7 +24,7 @@ async function signIn(browser: Browser, email: string): Promise<BrowserContext> 
   await page.goto("/ui/login");
   await page.getByPlaceholder("Enter your username").fill(email);
   await page.getByPlaceholder("Enter your password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Login", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expectUnrestrictedDashboard(page);
   await dismissFeedbackPopup(page);
   return context;
@@ -114,7 +114,7 @@ test.describe("Team Admin - Member permissions", () => {
 
       const keyAlias = `e2e-perm-key-${stamp}`;
       await navigateToPage(memberPage, Page.ApiKeys);
-      await memberPage.getByRole("button", { name: /Create New Key/i }).click();
+      await memberPage.getByRole("button", { name: /Create API key/i }).click();
       await expect(memberPage.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
       await memberPage.getByLabel(/Key Name/).fill(keyAlias);
 
@@ -128,7 +128,7 @@ test.describe("Team Admin - Member permissions", () => {
       await memberPage.keyboard.press("Escape");
 
       await memberPage.getByRole("button", { name: "Create Key", exact: true }).click();
-      const saveDialog = memberPage.getByRole("dialog", { name: "Save your Key" });
+      const saveDialog = memberPage.getByRole("dialog", { name: "Save your API key" });
       await expect(saveDialog).toBeVisible({ timeout: 15_000 });
       const apiKey = (await saveDialog.locator("pre").innerText()).trim();
       expect(apiKey).toMatch(/^sk-/);

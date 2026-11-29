@@ -87,6 +87,6 @@ describe("EnvCredentialLoginWarningBanner", () => {
     mockRole("Admin");
     mockDetails(undefined);
     renderWithProviders(<EnvCredentialLoginWarningBanner accessToken="my-token" />);
-    expect(useHealthReadinessDetails).toHaveBeenCalledWith("my-token");
+    expect(useHealthReadinessDetails).toHaveBeenCalledWith("my-token", "Admin");
   });
 });

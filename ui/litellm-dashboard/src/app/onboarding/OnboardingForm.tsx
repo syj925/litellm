@@ -2,6 +2,8 @@
 import React from "react";
 import { useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import { useQuery } from "@tanstack/react-query";
+import { RetailConfig, retailKeys, retailRequest } from "@/components/retail/api";
 import { useOnboardingCredentials, useClaimOnboardingToken } from "@/app/(dashboard)/hooks/onboarding/useOnboarding";
 import { getProxyBaseUrl } from "@/components/networking";
 import { clearTokenCookies, storeLoginToken } from "@/utils/cookieUtils";
@@ -25,6 +27,11 @@ export function OnboardingForm({ variant }: OnboardingFormProps) {
   } = useOnboardingCredentials(inviteId);
 
   const { mutate: claimToken, isPending } = useClaimOnboardingToken();
+  const retailConfig = useQuery({
+    queryKey: retailKeys.config,
+    queryFn: () => retailRequest<RetailConfig>("/config", null),
+    retry: false,
+  });
 
   const decoded = credentialsData?.token ? (jwtDecode(credentialsData.token) as { [key: string]: any }) : null;
   const userEmail: string = decoded?.user_email ?? "";
@@ -69,6 +76,7 @@ export function OnboardingForm({ variant }: OnboardingFormProps) {
       userEmail={userEmail}
       isPending={isPending}
       claimError={claimError}
+      passwordPolicy={retailConfig.data?.password_policy}
       onSubmit={handleSubmit}
     />
   );

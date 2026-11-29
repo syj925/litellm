@@ -5,6 +5,6 @@ test.describe("Authentication Checks", () => {
     const protectedPageUrl = "/ui?page=llm-playground";
     await page.goto(protectedPageUrl, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/ui\/login/);
-    await expect(page.getByRole("heading", { name: "Login" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   });
 });

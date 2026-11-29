@@ -80,7 +80,7 @@ function MoyaiPageContent() {
   }
 
   return (
-    <PluginModeProvider accessToken={accessToken}>
+    <PluginModeProvider accessToken={accessToken} userRole={userRole ?? ""}>
       <ThemeProvider accessToken={accessToken}>
         <div className="flex h-screen flex-col">
           <Navbar accessToken={accessToken} isPublicPage={false} />

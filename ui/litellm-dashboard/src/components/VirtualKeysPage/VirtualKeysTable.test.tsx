@@ -219,6 +219,8 @@ it("shows customer budget caps without displaying native supplier spend", () => 
     expect(screen.queryByRole("columnheader", { name: /Spend/ })).not.toBeInTheDocument();
     expect(screen.queryByText("$42.25")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View actual charges in Billing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "API keys" })).toBeInTheDocument();
+    expect(screen.queryByText(/virtual keys/i)).not.toBeInTheDocument();
   } finally {
     vi.mocked(useAuthorized).mockImplementation(original!);
   }

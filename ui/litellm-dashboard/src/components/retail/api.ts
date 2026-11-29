@@ -1,6 +1,7 @@
 import { getGlobalLitellmHeaderName, getProxyBaseUrl } from "@/components/networking";
 import { ApiError, createApiClient, type HttpMethod, type RequestOptions } from "@/lib/http/client";
 import { cacheDurationLabel, cacheTierEntries } from "./cachePricing";
+import type { PasswordPolicy } from "@/utils/passwordPolicy";
 
 export interface PricingPlan {
   id: string;
@@ -119,6 +120,7 @@ export interface RetailConfig {
   org_finance_delegation_enabled?: boolean;
   native_audit_enabled?: boolean;
   request_policies_enabled?: boolean;
+  password_policy?: PasswordPolicy;
 }
 
 export class RetailRequestError extends Error {

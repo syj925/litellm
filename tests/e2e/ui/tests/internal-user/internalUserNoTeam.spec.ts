@@ -17,7 +17,7 @@ test.describe("Internal User with no team memberships", () => {
     await page.goto("/ui/login");
     await page.getByPlaceholder("Enter your username").fill("noteam@test.local");
     await page.getByPlaceholder("Enter your password").fill(E2E_SEEDED_USER_PASSWORD);
-    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("complementary").getByText("Virtual Keys")).toBeVisible({ timeout: 30_000 });
     expect(new URL(page.url()).pathname).not.toMatch(/\/connect$/);
     await navigateToPage(page, Page.ApiKeys);
@@ -25,7 +25,7 @@ test.describe("Internal User with no team memberships", () => {
     await expect(page.getByRole("complementary").getByText("Virtual Keys")).toBeVisible({ timeout: 15_000 });
 
     // Open the Create Key modal.
-    await page.getByRole("button", { name: /Create New Key/i }).click();
+    await page.getByRole("button", { name: /Create API key/i }).click();
     await expect(page.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
 
     const teamSelect = page.getByTestId("team-dropdown").getByRole("combobox");

@@ -8,10 +8,11 @@ const REDIS_DOCS_URL = "https://docs.litellm.ai/docs/proxy/redis_requirements";
 
 interface NoRedisWarningBannerProps {
   accessToken: string | null;
+  userRole: string;
 }
 
-export const NoRedisWarningBanner: React.FC<NoRedisWarningBannerProps> = ({ accessToken }) => {
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+export const NoRedisWarningBanner: React.FC<NoRedisWarningBannerProps> = ({ accessToken, userRole }) => {
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
 
   if (!healthData?.show_no_redis_warning) {
     return null;

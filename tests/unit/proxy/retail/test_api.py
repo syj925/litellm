@@ -27,6 +27,7 @@ from litellm.proxy.retail.api import (
     _StoredModelPrice,
     _validate_discount_selection,
     _execute,
+    password_settings,
     retail_admin,
     retail_store,
     retail_user,
@@ -569,8 +570,26 @@ async def test_public_config_reports_disabled_registration_without_a_database(mo
     monkeypatch.setenv("RETAIL_REGISTRATION_ENABLED", "false")
     app: Final = FastAPI()
     app.include_router(router)
+    app.dependency_overrides[password_settings] = lambda: {}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://retail.test") as client:
         response: Final = await client.get("/retail/config")
     assert response.status_code == 200
     assert response.json()["registration_enabled"] is False
     assert response.json()["login_url"] == "/ui/login/"
+
+
+@pytest.mark.asyncio
+async def test_public_config_describes_the_password_policy_sign_up_enforces() -> None:
+    settings: Final = {"password_policy_min_length": 16, "password_policy_require_special_characters": False}
+    app: Final = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[password_settings] = lambda: settings
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://retail.test") as client:
+        response: Final = await client.get("/retail/config")
+    assert response.json()["password_policy"] == {
+        "min_length": 16,
+        "require_uppercase": True,
+        "require_lowercase": True,
+        "require_numbers": True,
+        "require_special_characters": False,
+    }

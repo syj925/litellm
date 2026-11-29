@@ -98,7 +98,8 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
   } = useAuthorized();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const { data: healthData } = useHealthReadinessDetails(isProxyDashboardRole(role ?? "") ? accessToken : null);
+  const isOperator = isProxyDashboardRole(role ?? "");
+  const { data: healthData } = useHealthReadinessDetails(accessToken, role);
   const version = healthData?.litellm_version;
   const disableShowPrompts = useDisableShowPrompts();
   const disableBlogPosts = useDisableBlogPosts();
@@ -186,44 +187,48 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
         className="w-[268px] gap-0 overflow-hidden p-0"
         data-testid="sidebar-account-menu-panel"
       >
-        <div className="flex items-center gap-2 border-b border-border px-3 py-3">
-          <span className="text-[15px] font-bold tracking-tight text-foreground">LiteLLM</span>
-          {!disableBouncingIcon && (
-            <span
-              className="animate-bounce text-lg leading-none"
-              style={{ animationDuration: "2s" }}
-              title="Thanks for using LiteLLM!"
-              aria-hidden
-            >
-              🌴
-            </span>
-          )}
-          <span className="flex-1" />
-          {version && (
-            <Badge
-              variant="outline"
-              render={<a href={RELEASE_NOTES_URL} target="_blank" rel="noopener noreferrer" />}
-              className="px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground"
-            >
-              v{version}
-            </Badge>
-          )}
-        </div>
-
-        <div className="flex flex-col px-3 py-2">
-          <InfoRow icon={<Crown className="size-[17px]" />} label="Tier">
-            {premiumUser ? (
-              <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
-                <Crown />
-                Premium
-              </Badge>
-            ) : (
-              <Badge variant="secondary" className="gap-1" title="Upgrade to Premium for advanced features">
-                <Crown />
-                Standard
+        {isOperator && (
+          <div className="flex items-center gap-2 border-b border-border px-3 py-3">
+            <span className="text-[15px] font-bold tracking-tight text-foreground">LiteLLM</span>
+            {!disableBouncingIcon && (
+              <span
+                className="animate-bounce text-lg leading-none"
+                style={{ animationDuration: "2s" }}
+                title="Thanks for using LiteLLM!"
+                aria-hidden
+              >
+                🌴
+              </span>
+            )}
+            <span className="flex-1" />
+            {version && (
+              <Badge
+                variant="outline"
+                render={<a href={RELEASE_NOTES_URL} target="_blank" rel="noopener noreferrer" />}
+                className="px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground"
+              >
+                v{version}
               </Badge>
             )}
-          </InfoRow>
+          </div>
+        )}
+
+        <div className="flex flex-col px-3 py-2">
+          {isOperator && (
+            <InfoRow icon={<Crown className="size-[17px]" />} label="Tier">
+              {premiumUser ? (
+                <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
+                  <Crown />
+                  Premium
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="gap-1" title="Upgrade to Premium for advanced features">
+                  <Crown />
+                  Standard
+                </Badge>
+              )}
+            </InfoRow>
+          )}
           <InfoRow icon={<ShieldCheck className="size-[17px]" />} label="Role">
             <Badge variant="secondary">{userRole}</Badge>
           </InfoRow>
@@ -235,32 +240,36 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
           </InfoRow>
         </div>
 
-        <Separator />
+        {isOperator && (
+          <>
+            <Separator />
 
-        <div className="py-1">
-          {toggles.map((toggle) => (
-            <div key={toggle.key} className="flex h-[38px] items-center justify-between gap-3 px-3">
-              <span className="text-[13px] text-foreground">{toggle.label}</span>
-              <Switch
-                size="sm"
-                checked={toggle.checked}
-                onCheckedChange={toggle.onCheckedChange}
-                aria-label={toggle.ariaLabel}
-              />
+            <div className="py-1">
+              {toggles.map((toggle) => (
+                <div key={toggle.key} className="flex h-[38px] items-center justify-between gap-3 px-3">
+                  <span className="text-[13px] text-foreground">{toggle.label}</span>
+                  <Switch
+                    size="sm"
+                    checked={toggle.checked}
+                    onCheckedChange={toggle.onCheckedChange}
+                    aria-label={toggle.ariaLabel}
+                  />
+                </div>
+              ))}
+              {premiumUser === true && canUseLiteAdmin && (
+                <div className="flex h-[38px] items-center justify-between gap-3 px-3">
+                  <span className="text-[13px] text-foreground">Hide LiteAdmin</span>
+                  <Switch
+                    size="sm"
+                    checked={disableLiteAdmin}
+                    onCheckedChange={setDisableLiteAdmin}
+                    aria-label="Toggle hide LiteAdmin"
+                  />
+                </div>
+              )}
             </div>
-          ))}
-          {premiumUser === true && canUseLiteAdmin && (
-            <div className="flex h-[38px] items-center justify-between gap-3 px-3">
-              <span className="text-[13px] text-foreground">Hide LiteAdmin</span>
-              <Switch
-                size="sm"
-                checked={disableLiteAdmin}
-                onCheckedChange={setDisableLiteAdmin}
-                aria-label="Toggle hide LiteAdmin"
-              />
-            </div>
-          )}
-        </div>
+          </>
+        )}
 
         <Separator />
 

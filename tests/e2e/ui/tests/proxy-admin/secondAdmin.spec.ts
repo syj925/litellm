@@ -52,7 +52,7 @@ test.describe("Second proxy admin", () => {
       await page.goto("/ui/login");
       await page.getByPlaceholder("Enter your username").fill(email);
       await page.getByPlaceholder("Enter your password").fill(password);
-      await page.getByRole("button", { name: "Login", exact: true }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expectUnrestrictedDashboard(page);
       await dismissFeedbackPopup(page);
 
@@ -68,8 +68,8 @@ test.describe("Second proxy admin", () => {
 
       await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-      await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
-      const apiKey = (await page.getByRole("dialog", { name: "Save your Key" }).locator("pre").innerText()).trim();
+      await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
+      const apiKey = (await page.getByRole("dialog", { name: "Save your API key" }).locator("pre").innerText()).trim();
       expect(apiKey).toMatch(/^sk-/);
       await page.keyboard.press("Escape");
 

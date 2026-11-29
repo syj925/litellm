@@ -151,6 +151,30 @@ describe("HomePage", () => {
     },
   );
 
+  it.each(["Internal User", "Internal Viewer", "Org Admin"])(
+    "shows %s no LiteLLM blog content and never fetches the blog feed",
+    async (role) => {
+      auth.userRole = role;
+      blogPosts.posts = [post("new", "2026-10-11", ["day 0 support"])];
+      renderHome();
+      expect(await screen.findByText("5,118")).toBeInTheDocument();
+      expect(screen.queryByTestId("home-whats-new")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("home-updates")).not.toBeInTheDocument();
+      expect(screen.queryByText(/LiteLLM/)).not.toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("labels the customer key shortcut Create API key", async () => {
+    auth.userRole = "Internal User";
+    renderHome();
+    expect(await screen.findByRole("link", { name: "Create API key" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/api-keys\?create=true$/),
+    );
+    expect(screen.queryByText(/virtual key/i)).not.toBeInTheDocument();
+  });
+
   it("shows an error with a retry instead of zero totals when the usage request fails", async () => {
     network.aggregated.mockRejectedValueOnce(new Error("boom"));
     renderHome();

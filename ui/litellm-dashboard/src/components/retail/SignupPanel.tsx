@@ -8,9 +8,10 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { PasswordInput } from "@/components/shared/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { UiLoadingSpinner } from "@/components/ui/ui-loading-spinner";
+import { describePasswordPolicy } from "@/utils/passwordPolicy";
 import { uiHref } from "@/utils/uiHref";
 import { RetailConfig, retailKeys, retailRequest } from "./api";
 import PublicSiteShell from "./public-site/PublicSiteShell";
@@ -41,6 +42,8 @@ export default function SignupPanel() {
   });
   const [values, setValues] = useState({ display_name: "", email: "", password: "", confirm: "" });
   const [validation, setValidation] = useState<string | null>(null);
+  const passwordPolicy = config.data?.password_policy;
+  const passwordRules = passwordPolicy ? describePasswordPolicy(passwordPolicy) : null;
   const registration = useMutation({
     mutationFn: () =>
       retailRequest<{ user_id: string; email: string; login_url: string }>("/signup", null, {
@@ -89,7 +92,7 @@ export default function SignupPanel() {
                     </AlertDescription>
                   </Alert>
                   <Link href={uiHref("login")} className={styles.primaryLink}>
-                    Continue to login
+                    Continue to sign in
                   </Link>
                 </div>
               ) : config.isPending ? (
@@ -160,8 +163,10 @@ export default function SignupPanel() {
                         maxLength={128}
                         disabled={registration.isPending}
                         groupClassName="h-10"
-                        placeholder="At least 12 characters"
+                        placeholder="Create a password"
+                        aria-describedby={passwordRules ? "signup-password-rules" : undefined}
                       />
+                      {passwordRules && <FieldDescription id="signup-password-rules">{passwordRules}</FieldDescription>}
                     </Field>
                     <Field>
                       <FieldLabel htmlFor="signup-confirm">Confirm password</FieldLabel>
@@ -203,7 +208,7 @@ export default function SignupPanel() {
                     href={uiHref("login")}
                     className="font-medium text-foreground underline-offset-4 hover:underline"
                   >
-                    Log in
+                    Sign in
                   </Link>
                 </p>
               )}

@@ -36,7 +36,7 @@ const pluginApiClient = createApiClient({ getBaseUrl: () => getProxyBaseUrl() ??
 function PluginModeProviderWithAuth({ children }: { children: React.ReactNode }) {
   const { accessToken, userRole } = useAuth();
   return (
-    <PluginModeProvider accessToken={isProxyDashboardRole(userRole) ? accessToken : null}>
+    <PluginModeProvider accessToken={accessToken} userRole={userRole}>
       {children}
     </PluginModeProvider>
   );
@@ -146,12 +146,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex h-screen flex-col overflow-hidden bg-background">
         <Navbar accessToken={accessToken} isPublicPage={false} />
-        <DebugWarningBanner accessToken={accessToken} />
-        <NoRedisWarningBanner accessToken={accessToken} />
+        <DebugWarningBanner accessToken={accessToken} userRole={userRole} />
+        <NoRedisWarningBanner accessToken={accessToken} userRole={userRole} />
         <EnvCredentialLoginWarningBanner accessToken={accessToken} />
         <LicenseExpiryBanner accessToken={accessToken} />
         <UserBanner accessToken={accessToken} />
-        <UpgradeBanner accessToken={accessToken} />
+        <UpgradeBanner accessToken={accessToken} userRole={userRole} />
         <main className="flex min-h-0 flex-1 overflow-hidden">
           <AgentControlPlaneView />
         </main>
@@ -199,12 +199,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 </SheetTrigger>
               }
             />
-            {showOperationalBanners && <DebugWarningBanner accessToken={accessToken} />}
-            {showOperationalBanners && <NoRedisWarningBanner accessToken={accessToken} />}
+            {showOperationalBanners && <DebugWarningBanner accessToken={accessToken} userRole={userRole} />}
+            {showOperationalBanners && <NoRedisWarningBanner accessToken={accessToken} userRole={userRole} />}
             {showOperationalBanners && <EnvCredentialLoginWarningBanner accessToken={accessToken} />}
             {showOperationalBanners && <LicenseExpiryBanner accessToken={accessToken} />}
             <UserBanner accessToken={accessToken} />
-            {showOperationalBanners && <UpgradeBanner accessToken={accessToken} />}
+            {showOperationalBanners && <UpgradeBanner accessToken={accessToken} userRole={userRole} />}
             <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
               <DashboardAccessBoundary>{children}</DashboardAccessBoundary>
             </main>

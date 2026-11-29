@@ -27,14 +27,32 @@ describe("OnboardingFormBody", () => {
     expect(screen.getByRole("heading", { name: "Reset Password" })).toBeInTheDocument();
   });
 
-  it("should show SSO alert for signup variant", () => {
-    render(<OnboardingFormBody {...defaultProps} />);
-    expect(screen.getByText("SSO")).toBeInTheDocument();
-  });
+  it.each(["signup", "reset_password"] as const)(
+    "speaks to the invitee without vendor branding or upsells for %s",
+    (variant) => {
+      const { container } = render(<OnboardingFormBody {...defaultProps} variant={variant} />);
+      expect(container).not.toHaveTextContent(/LiteLLM|Admin UI|SSO|Enterprise|Free Trial/);
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    },
+  );
 
-  it("should hide SSO alert for reset_password variant", () => {
-    render(<OnboardingFormBody {...defaultProps} variant="reset_password" />);
-    expect(screen.queryByText("SSO")).not.toBeInTheDocument();
+  it("shows the password rules from the policy instead of the generic hint", () => {
+    render(
+      <OnboardingFormBody
+        {...defaultProps}
+        passwordPolicy={{
+          min_length: 14,
+          require_uppercase: true,
+          require_lowercase: true,
+          require_numbers: true,
+          require_special_characters: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("At least 14 characters, with upper and lower case letters, a number and a symbol"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Create a password for your account")).not.toBeInTheDocument();
   });
 
   it("should pre-fill the email field with userEmail", async () => {

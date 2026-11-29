@@ -17,7 +17,7 @@ test.describe("Internal User", () => {
   test("Create Key modal shows the team dropdown populated with the user's teams", async ({ page }) => {
     await navigateToPage(page, Page.ApiKeys);
 
-    await page.getByRole("button", { name: /Create New Key/i }).click();
+    await page.getByRole("button", { name: /Create API key/i }).click();
     await expect(page.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
 
     // Open the team dropdown — seeded internal user is a member of
@@ -46,7 +46,7 @@ test.describe("Internal User", () => {
 
     await navigateToPage(page, Page.ApiKeys);
 
-    await page.getByRole("button", { name: /Create New Key/i }).click();
+    await page.getByRole("button", { name: /Create API key/i }).click();
     await expect(page.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
 
     await expect(page.getByRole("radio", { name: "You", exact: true })).toBeVisible({ timeout: 10_000 });
@@ -66,8 +66,8 @@ test.describe("Internal User", () => {
 
     await page.getByRole("button", { name: "Create Key", exact: true }).click();
 
-    await expect(page.getByText("Save your Key")).toBeVisible({ timeout: 10_000 });
-    const apiKey = (await page.getByRole("dialog", { name: "Save your Key" }).locator("pre").innerText()).trim();
+    await expect(page.getByText("Save your API key")).toBeVisible({ timeout: 10_000 });
+    const apiKey = (await page.getByRole("dialog", { name: "Save your API key" }).locator("pre").innerText()).trim();
     expect(apiKey).toMatch(/^sk-/);
     await page.keyboard.press("Escape");
 

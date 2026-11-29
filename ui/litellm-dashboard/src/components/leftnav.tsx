@@ -611,7 +611,7 @@ const Sidebar_: React.FC<SidebarProps> = ({
   const { data: teams } = useTeams();
   const { logoUrl, logoUrlDark } = useTheme();
   const [erroredDarkLogo, setErroredDarkLogo] = useState<string | null>(null);
-  const { data: healthData } = useHealthReadinessDetails(isProxyDashboardRole(userRole) ? accessToken : null);
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const logout = useLogout(accessToken);
   const managementConfigOptions = {
     queryKey: ["retail", "management-config", userId],

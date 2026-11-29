@@ -33,6 +33,7 @@ from litellm.proxy._types import LitellmUserRoles, ProxyException, UserAPIKeyAut
 from litellm.proxy.auth.password_policy import (
     breached_password_error,
     get_hibp_client,
+    get_password_policy,
     is_password_breached,
     validate_password_policy,
 )
@@ -565,8 +566,28 @@ def _model_price_view(card: _StoredModelPrice) -> dict[str, JsonValue]:
     }
 
 
+def password_settings() -> Mapping[str, object]:
+    from litellm.proxy.proxy_server import general_settings
+
+    return general_settings
+
+
+PasswordSettings: TypeAlias = Annotated[Mapping[str, object], Depends(password_settings)]
+
+
+def _password_policy_view(settings: Mapping[str, object]) -> dict[str, JsonValue]:
+    policy: Final = get_password_policy(settings)
+    return {
+        "min_length": policy.min_length,
+        "require_uppercase": policy.require_uppercase,
+        "require_lowercase": policy.require_lowercase,
+        "require_numbers": policy.require_numbers,
+        "require_special_characters": policy.require_special_characters,
+    }
+
+
 @router.get("/config")
-async def config() -> dict[str, JsonValue]:
+async def config(settings: PasswordSettings) -> dict[str, JsonValue]:
     from .control_plane_flags import (
         audit_delivery_enabled,
         model_budgets_enabled,
@@ -597,13 +618,8 @@ async def config() -> dict[str, JsonValue]:
         "org_finance_enabled": organization_finance_enabled(),
         "org_finance_delegation_enabled": organization_finance_delegation_enabled(),
         "request_policies_enabled": request_policies_enabled(),
+        "password_policy": _password_policy_view(settings),
     }
-
-
-def password_settings() -> Mapping[str, object]:
-    from litellm.proxy.proxy_server import general_settings
-
-    return general_settings
 
 
 @router.post("/signup", status_code=201)
@@ -611,7 +627,7 @@ async def signup(
     data: SignupRequest,
     request: Request,
     store: Store,
-    settings: Annotated[Mapping[str, object], Depends(password_settings)],
+    settings: PasswordSettings,
     hibp_client: Annotated[AsyncHTTPHandler, Depends(get_hibp_client)],
 ) -> dict[str, JsonValue]:
     if not registration_enabled():

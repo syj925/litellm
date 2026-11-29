@@ -11,7 +11,7 @@ const DISMISS_STORAGE_KEY = "litellm:envCredentialLoginWarningDismissed";
 
 export const EnvCredentialLoginWarningBanner: React.FC<{ accessToken: string | null }> = ({ accessToken }) => {
   const { userRole } = useAuth();
-  const { data: healthData } = useHealthReadinessDetails(accessToken);
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const [dismissed, setDismissed] = useState(
     () => typeof window !== "undefined" && localStorage.getItem(DISMISS_STORAGE_KEY) === "true",
   );

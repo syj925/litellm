@@ -258,7 +258,7 @@ export function VirtualKeysTable({ headerActions }: VirtualKeysTableProps) {
       <PageHeader>
         <PageHeaderTitle>
           <KeyRound />
-          Virtual Keys
+          {showNativeCosts ? "Virtual Keys" : "API keys"}
         </PageHeaderTitle>
         <PageHeaderDescription>Every key that authenticates requests to the gateway.</PageHeaderDescription>
         {headerActions != null && <PageHeaderControls>{headerActions}</PageHeaderControls>}

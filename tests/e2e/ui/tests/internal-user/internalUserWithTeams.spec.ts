@@ -14,7 +14,7 @@ test.describe("Internal User with team memberships", () => {
   test("Create Key team dropdown lists exactly the teams the user belongs to", async ({ page }) => {
     await navigateToPage(page, Page.ApiKeys);
 
-    await page.getByRole("button", { name: /Create New Key/i }).click();
+    await page.getByRole("button", { name: /Create API key/i }).click();
     await expect(page.getByText("Key Ownership")).toBeVisible({ timeout: 10_000 });
 
     const teamSelect = page.getByTestId("team-dropdown").getByRole("combobox");

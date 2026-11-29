@@ -100,7 +100,7 @@ describe("LoginPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
   });
 
@@ -178,7 +178,7 @@ describe("LoginPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
 
     expect(mockPush).not.toHaveBeenCalled();
@@ -262,7 +262,7 @@ describe("LoginPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
 
     expect(screen.getByRole("button", { name: "Login with SSO" })).toBeInTheDocument();
@@ -289,7 +289,7 @@ describe("LoginPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
 
     expect(screen.queryByRole("button", { name: "Login with SSO" })).not.toBeInTheDocument();
@@ -339,7 +339,7 @@ describe("LoginPage", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole("heading", { name: "Login" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
       });
 
       expect(document.cookie).not.toContain("token=attacker.jwt.value");

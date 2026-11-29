@@ -2,7 +2,7 @@ import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadine
 import { getCookie } from "@/utils/cookieUtils";
 import { decodeToken } from "@/utils/jwtUtils";
 import { isViewOnlySessionRole } from "@/utils/roles";
-import { canUseAdminControlPlane, isProxyDashboardRole } from "@/utils/dashboardAccess";
+import { canUseAdminControlPlane } from "@/utils/dashboardAccess";
 import { useDisableBouncingIcon } from "@/app/(dashboard)/hooks/useDisableBouncingIcon";
 import { useDisableShowPrompts } from "@/app/(dashboard)/hooks/useDisableShowPrompts";
 import { useWorker } from "@/hooks/useWorker";
@@ -45,7 +45,7 @@ const Navbar: React.FC<NavbarProps> = ({
   const claims = decodeToken(typeof document === "undefined" ? null : getCookie("token"));
   const userRole = typeof claims?.user_role === "string" ? claims.user_role : "";
   const adminControls = canUseAdminControlPlane({ userRole, isViewOnly: isViewOnlySessionRole(userRole) });
-  const { data: healthData } = useHealthReadinessDetails(isProxyDashboardRole(userRole) ? accessToken : null);
+  const { data: healthData } = useHealthReadinessDetails(accessToken, userRole);
   const version = healthData?.litellm_version;
   const disableBouncingIcon = useDisableBouncingIcon();
   const hideCommunityLinks = useDisableShowPrompts();

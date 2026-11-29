@@ -110,8 +110,8 @@ describe("UpgradeBanner", () => {
     >;
     vi.mocked(useHealthReadinessDetails).mockReturnValue(healthReadinessResult);
     vi.mocked(useLatestReleaseInfo).mockReturnValue(latestReleaseResult);
-    render(<UpgradeBanner accessToken="token" />);
-    expect(useHealthReadinessDetails).toHaveBeenCalledWith("token");
+    render(<UpgradeBanner accessToken="token" userRole="Admin" />);
+    expect(useHealthReadinessDetails).toHaveBeenCalledWith("token", "Admin");
     expect(useLatestReleaseInfo).toHaveBeenCalledWith("token");
     expect(screen.getByRole("status")).toHaveTextContent("The latest version is v1.103.0");
   });
@@ -125,7 +125,7 @@ describe("UpgradeBanner", () => {
     >;
     vi.mocked(useHealthReadinessDetails).mockReturnValue(healthReadinessResult);
     vi.mocked(useLatestReleaseInfo).mockReturnValue(latestReleaseResult);
-    const { container } = render(<UpgradeBanner accessToken="token" />);
+    const { container } = render(<UpgradeBanner accessToken="token" userRole="Admin" />);
     expect(container).toBeEmptyDOMElement();
   });
 });
