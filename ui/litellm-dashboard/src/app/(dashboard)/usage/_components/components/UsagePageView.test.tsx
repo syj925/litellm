@@ -804,6 +804,27 @@ describe("UsagePage", () => {
     expect(screen.queryByTestId("gateway-requests-by-endpoint")).not.toBeInTheDocument();
   });
 
+  describe("Spend budget hint", () => {
+    const budgetedOrganizations: Organization[] = [
+      { ...mockOrganizations[0]!, spend: 2.5, litellm_budget_table: { max_budget: 10 } },
+    ];
+
+    it("shows a customer without a budget of their own the organization's spend and budget, as Home does", async () => {
+      mockUseAuthorized.mockReturnValue(nonAdminSession);
+      renderWithProviders(<UsagePage {...defaultProps} organizations={budgetedOrganizations} />);
+
+      expect(await screen.findByText("$2.50 of $10.00 organization budget")).toBeInTheDocument();
+      expect(screen.queryByText("No budget set")).not.toBeInTheDocument();
+    });
+
+    it("keeps an admin on their own budget even when the deployment has a single budgeted organization", async () => {
+      renderWithProviders(<UsagePage {...defaultProps} organizations={budgetedOrganizations} />);
+
+      expect(await screen.findByText("No budget set")).toBeInTheDocument();
+      expect(screen.queryByText(/organization budget/)).not.toBeInTheDocument();
+    });
+  });
+
   it("keeps failure analytics off the cost overview and on the Errors tab", async () => {
     const user = userEvent.setup();
     renderWithProviders(<UsagePage {...defaultProps} />);

@@ -104,7 +104,7 @@ import SubscriptionCosts from "./SubscriptionCost/SubscriptionCosts";
 import { useTagSummary } from "@/app/(dashboard)/hooks/tags/useTagSummary";
 import { Panel } from "./overview/Primitives";
 import UsageOverview from "./overview/UsageOverview";
-import { userSpendBudget } from "./overview/spendBudget";
+import { sessionSpendBudget } from "./overview/spendBudget";
 
 interface UsagePageProps {
   teams: Team[];
@@ -544,7 +544,7 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
                     totals={totals}
                     loading={loading}
                     requestCountsPending={requestCountsPending}
-                    budget={userSpendBudget(currentUser?.max_budget)}
+                    budget={sessionSpendBudget(isAdmin, currentUser?.max_budget, organizations)}
                     subscriptionCosts={
                       <SubscriptionCosts
                         accessToken={accessToken}

@@ -1244,6 +1244,20 @@ describe("CreateKey", () => {
       expect(toastsShown).toStrictEqual([["Virtual Key Created"]]);
     });
 
+    it("opens a fresh create form after the created key is dismissed", async () => {
+      await openModal();
+      await nameTheKey();
+      await submit();
+      await screen.findByRole("dialog", { name: "Save your Key" });
+
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Save your Key" })).not.toBeInTheDocument());
+      await userEvent.click(screen.getByTestId("create-key-button"));
+
+      expect(await screen.findByRole("dialog", { name: "Create New Key" })).toBeInTheDocument();
+      expect(await screen.findByLabelText(/Key Name/)).toHaveValue("");
+    });
+
     it("keeps Create Key disabled while the create request is in flight", async () => {
       vi.mocked(keyCreateCall).mockReturnValue(new Promise(() => {}));
       await openModal();

@@ -1,3 +1,4 @@
+import { sessionOrganization } from "@/app/(dashboard)/hooks/organizations/sessionOrganization";
 import type { Organization } from "@/components/networking";
 
 import { formatUsd } from "./overviewData";
@@ -26,6 +27,15 @@ export const userOrOrganizationSpendBudget = (
   const own = userSpendBudget(userMaxBudget);
   return own.kind === "none" ? organizationSpendBudget(organization) : own;
 };
+
+export const sessionSpendBudget = (
+  hasProxyWideSpendView: boolean,
+  userMaxBudget: number | null | undefined,
+  organizations: readonly Organization[] | undefined,
+): SpendBudget =>
+  hasProxyWideSpendView
+    ? userSpendBudget(userMaxBudget)
+    : userOrOrganizationSpendBudget(userMaxBudget, sessionOrganization(organizations));
 
 export const spendBudgetHint = (budget: SpendBudget): string => {
   switch (budget.kind) {

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
 import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
-import { sessionOrganization } from "@/app/(dashboard)/hooks/organizations/sessionOrganization";
 import { gatewayDailyActivityCall } from "@/components/networking";
 import { toDailyData } from "@/components/UsagePage/dailyActivityApi";
 import type { DailyData } from "@/components/UsagePage/types";
@@ -17,8 +16,7 @@ import {
 } from "@/app/(dashboard)/usage/_components/components/overview/overviewData";
 import {
   type SpendBudget,
-  userOrOrganizationSpendBudget,
-  userSpendBudget,
+  sessionSpendBudget,
 } from "@/app/(dashboard)/usage/_components/components/overview/spendBudget";
 
 export const HOME_USAGE_DAYS = 7;
@@ -88,9 +86,7 @@ export function useHomeUsage(): HomeUsage {
     loading,
     requestCountsPending: loading && gateway === null,
     failed,
-    budget: isAdmin
-      ? userSpendBudget(currentUser?.max_budget)
-      : userOrOrganizationSpendBudget(currentUser?.max_budget, sessionOrganization(organizations)),
+    budget: sessionSpendBudget(isAdmin, currentUser?.max_budget, organizations),
     retry: () => setAttempt((n) => n + 1),
   };
 }
