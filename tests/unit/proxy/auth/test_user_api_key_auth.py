@@ -2416,3 +2416,32 @@ def test_a_caller_cannot_set_its_own_group_or_multiplier_on_the_auth_object() ->
 
     assert forged.effective_channel_group_id is None
     assert forged.billing_multiplier == 1.0
+
+
+@pytest.mark.asyncio
+async def test_a_custom_auth_proxy_that_skips_common_checks_still_stamps_the_keys_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy._types import UserAPIKeyAuth
+    from litellm.proxy.auth.user_api_key_auth import run_centralized_common_checks
+    from starlette.requests import Request as StarletteRequest
+
+    monkeypatch.setattr(proxy_server, "user_custom_auth", AsyncMock())
+    monkeypatch.setattr(proxy_server, "general_settings", {})
+    monkeypatch.setattr(proxy_server, "master_key", "sk-master")
+    monkeypatch.setattr(proxy_server, "prisma_client", MagicMock())
+    monkeypatch.setattr(
+        proxy_server, "user_api_key_cache", await _cached_group_and_org(group_ratio=1.5, org_discount=0.8)
+    )
+    key: Final = UserAPIKeyAuth(api_key="sk-key", channel_group_id="aws-bedrock", org_id="org-1")
+
+    await run_centralized_common_checks(
+        user_api_key_auth_obj=key,
+        request=StarletteRequest({"type": "http", "method": "POST", "path": "/chat/completions", "headers": []}),
+        request_data={"model": "claude-sonnet-5-5"},
+        route="/chat/completions",
+    )
+
+    assert key.effective_channel_group_id == "aws-bedrock"
+    assert key.billing_multiplier == pytest.approx(1.2)

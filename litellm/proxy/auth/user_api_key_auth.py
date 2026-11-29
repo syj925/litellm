@@ -3666,6 +3666,12 @@ async def run_centralized_common_checks(
         and user_custom_auth is not None
         and not general_settings.get("custom_auth_run_common_checks", False)
     ):
+        await _stamp_channel_group(
+            user_api_key_auth_obj=user_api_key_auth_obj,
+            prisma_client=prisma_client,
+            user_api_key_cache=user_api_key_cache,
+            proxy_logging_obj=proxy_logging_obj,
+        )
         return
 
     parent_otel_span: Final = user_api_key_auth_obj.parent_otel_span
