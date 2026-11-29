@@ -69,7 +69,7 @@ const InfoRow: React.FC<{ icon: React.ReactNode; label: string; children: React.
   children,
 }) => (
   <div className="flex min-h-[34px] items-center justify-between gap-3">
-    <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+    <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] text-muted-foreground">
       {icon}
       {label}
     </span>
@@ -116,10 +116,94 @@ const OrganizationTierRow: React.FC = () => {
   );
 };
 
-const CUSTOMER_HIDDEN_TOGGLES: ReadonlySet<string> = new Set(["disableShowPrompts", "disableBlogPosts"]);
+const OperatorMenuHeader: React.FC<{ version: string | undefined }> = ({ version }) => {
+  const disableBouncingIcon = useDisableBouncingIcon();
+  return (
+    <div className="flex items-center gap-2 border-b border-border px-3 py-3">
+      <span className="text-[15px] font-bold tracking-tight text-foreground">LiteLLM</span>
+      {!disableBouncingIcon && (
+        <span
+          className="animate-bounce text-lg leading-none"
+          style={{ animationDuration: "2s" }}
+          title="Thanks for using LiteLLM!"
+          aria-hidden
+        >
+          🌴
+        </span>
+      )}
+      <span className="flex-1" />
+      {version && (
+        <Badge
+          variant="outline"
+          render={<a href={RELEASE_NOTES_URL} target="_blank" rel="noopener noreferrer" />}
+          className="px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground"
+        >
+          v{version}
+        </Badge>
+      )}
+    </div>
+  );
+};
 
-const togglesFor = <T extends { key: string }>(toggles: readonly T[], isOperator: boolean): readonly T[] =>
-  isOperator ? toggles : toggles.filter((toggle) => !CUSTOMER_HIDDEN_TOGGLES.has(toggle.key));
+const setFlag = (key: string, checked: boolean) => {
+  if (checked) {
+    setLocalStorageItem(key, "true");
+  } else {
+    removeLocalStorageItem(key);
+  }
+  emitLocalStorageChange(key);
+};
+
+const ToggleRow: React.FC<{
+  label: string;
+  ariaLabel: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}> = ({ label, ariaLabel, checked, onCheckedChange }) => (
+  <div className="flex h-[38px] items-center justify-between gap-3 px-3">
+    <span className="text-[13px] text-foreground">{label}</span>
+    <Switch size="sm" checked={checked} onCheckedChange={onCheckedChange} aria-label={ariaLabel} />
+  </div>
+);
+
+const OperatorDisplayToggles: React.FC<{ userId: string | null; showLiteAdminToggle: boolean }> = ({
+  userId,
+  showLiteAdminToggle,
+}) => {
+  const disableShowPrompts = useDisableShowPrompts();
+  const disableBlogPosts = useDisableBlogPosts();
+  const disableBouncingIcon = useDisableBouncingIcon();
+  const disableShowNewBadge = useDisableShowNewBadge();
+  const [disableLiteAdmin, setDisableLiteAdmin] = useDisableLiteAdmin(userId);
+  const toggles = [
+    { key: "disableShowNewBadge", label: "Hide New Feature Indicators", checked: disableShowNewBadge },
+    { key: "disableShowPrompts", label: "Hide All Prompts", checked: disableShowPrompts },
+    { key: "disableBlogPosts", label: "Hide Blog Posts", checked: disableBlogPosts },
+    { key: "disableBouncingIcon", label: "Hide Bouncing Icon", checked: disableBouncingIcon },
+  ] as const;
+
+  return (
+    <div className="py-1">
+      {toggles.map((toggle) => (
+        <ToggleRow
+          key={toggle.key}
+          label={toggle.label}
+          ariaLabel={`Toggle ${toggle.label.toLowerCase()}`}
+          checked={toggle.checked}
+          onCheckedChange={(checked) => setFlag(toggle.key, checked)}
+        />
+      ))}
+      {showLiteAdminToggle && (
+        <ToggleRow
+          label={`Hide ${ARIA_AGENT_LABEL}`}
+          ariaLabel={`Toggle hide ${ARIA_AGENT_LABEL}`}
+          checked={disableLiteAdmin}
+          onCheckedChange={setDisableLiteAdmin}
+        />
+      )}
+    </div>
+  );
+};
 
 const useAccountRoleLabel = (sessionRole: string, adminRoleLabel: string, isViewOnly: boolean): string => {
   const isOrgAdmin = useIsOrgAdmin();
@@ -148,53 +232,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
   const [open, setOpen] = React.useState(false);
   const { data: healthData } = useHealthReadinessDetails(accessToken, role);
   const version = healthData?.litellm_version;
-  const disableShowPrompts = useDisableShowPrompts();
-  const disableBlogPosts = useDisableBlogPosts();
-  const disableBouncingIcon = useDisableBouncingIcon();
-  const disableShowNewBadge = useDisableShowNewBadge();
-  const [disableLiteAdmin, setDisableLiteAdmin] = useDisableLiteAdmin(userId);
-  const canUseLiteAdmin = userId && !isViewOnly && isProxyAdminRole(role);
-
-  const setFlag = (key: string, checked: boolean) => {
-    if (checked) {
-      setLocalStorageItem(key, "true");
-    } else {
-      removeLocalStorageItem(key);
-    }
-    emitLocalStorageChange(key);
-  };
-
-  const allToggles = [
-    {
-      key: "disableShowNewBadge",
-      label: "Hide New Feature Indicators",
-      ariaLabel: "Toggle hide new feature indicators",
-      checked: disableShowNewBadge,
-      onCheckedChange: (checked: boolean) => setFlag("disableShowNewBadge", checked),
-    },
-    {
-      key: "disableShowPrompts",
-      label: "Hide All Prompts",
-      ariaLabel: "Toggle hide all prompts",
-      checked: disableShowPrompts,
-      onCheckedChange: (checked: boolean) => setFlag("disableShowPrompts", checked),
-    },
-    {
-      key: "disableBlogPosts",
-      label: "Hide Blog Posts",
-      ariaLabel: "Toggle hide blog posts",
-      checked: disableBlogPosts,
-      onCheckedChange: (checked: boolean) => setFlag("disableBlogPosts", checked),
-    },
-    {
-      key: "disableBouncingIcon",
-      label: "Hide Bouncing Icon",
-      ariaLabel: "Toggle hide bouncing icon",
-      checked: disableBouncingIcon,
-      onCheckedChange: (checked: boolean) => setFlag("disableBouncingIcon", checked),
-    },
-  ];
-  const toggles = togglesFor(allToggles, isOperator);
+  const canUseLiteAdmin = Boolean(userId) && !isViewOnly && isProxyAdminRole(role);
 
   const seed = userEmail || userId || "user";
   const initials = initialsFromIdentity(userEmail, userId);
@@ -210,7 +248,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
           collapsed ? "justify-center px-0 py-1" : "gap-2.5 px-2 py-1.5 text-left",
         )}
         aria-label={triggerLabel}
-        title={collapsed ? displayName : undefined}
+        title={displayName}
       >
         <Avatar className="size-[30px] shadow-inner ring-1 ring-black/5" aria-hidden>
           <AvatarFallback className="font-semibold text-white" style={{ backgroundColor: `hsl(${hue} 46% 38%)` }}>
@@ -235,29 +273,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
         className="w-[268px] gap-0 overflow-hidden p-0"
         data-testid="sidebar-account-menu-panel"
       >
-        <div className="flex items-center gap-2 border-b border-border px-3 py-3">
-          <span className="text-[15px] font-bold tracking-tight text-foreground">LiteLLM</span>
-          {!disableBouncingIcon && (
-            <span
-              className="animate-bounce text-lg leading-none"
-              style={{ animationDuration: "2s" }}
-              title="Thanks for using LiteLLM!"
-              aria-hidden
-            >
-              🌴
-            </span>
-          )}
-          <span className="flex-1" />
-          {version && (
-            <Badge
-              variant="outline"
-              render={<a href={RELEASE_NOTES_URL} target="_blank" rel="noopener noreferrer" />}
-              className="px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground"
-            >
-              v{version}
-            </Badge>
-          )}
-        </div>
+        {isOperator && <OperatorMenuHeader version={version} />}
 
         <div className="flex flex-col px-3 py-2">
           {isOperator ? <PlanTierRow premiumUser={premiumUser} /> : <OrganizationTierRow />}
@@ -272,32 +288,12 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
           </InfoRow>
         </div>
 
-        <Separator />
-
-        <div className="py-1">
-          {toggles.map((toggle) => (
-            <div key={toggle.key} className="flex h-[38px] items-center justify-between gap-3 px-3">
-              <span className="text-[13px] text-foreground">{toggle.label}</span>
-              <Switch
-                size="sm"
-                checked={toggle.checked}
-                onCheckedChange={toggle.onCheckedChange}
-                aria-label={toggle.ariaLabel}
-              />
-            </div>
-          ))}
-          {premiumUser === true && canUseLiteAdmin && (
-            <div className="flex h-[38px] items-center justify-between gap-3 px-3">
-              <span className="text-[13px] text-foreground">Hide {ARIA_AGENT_LABEL}</span>
-              <Switch
-                size="sm"
-                checked={disableLiteAdmin}
-                onCheckedChange={setDisableLiteAdmin}
-                aria-label={`Toggle hide ${ARIA_AGENT_LABEL}`}
-              />
-            </div>
-          )}
-        </div>
+        {isOperator && (
+          <>
+            <Separator />
+            <OperatorDisplayToggles userId={userId} showLiteAdminToggle={premiumUser === true && canUseLiteAdmin} />
+          </>
+        )}
 
         <Separator />
 

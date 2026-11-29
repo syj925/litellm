@@ -278,17 +278,24 @@ describe("SidebarAccountMenu", () => {
     expect(screen.queryByText("Trial")).not.toBeInTheDocument();
   });
 
-  it("offers a customer only the toggles for content they still see", async () => {
+  it("offers a customer no display toggles and no LiteLLM header", async () => {
     const user = userEvent.setup();
     mockUseAuthorizedImpl = customerAuth;
 
     renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
     await openMenu(user);
 
-    expect(screen.getByLabelText("Toggle hide new feature indicators")).toBeInTheDocument();
-    expect(screen.getByLabelText("Toggle hide bouncing icon")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Toggle hide all prompts")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Toggle hide blog posts")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByText("LiteLLM")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Thanks for using LiteLLM!")).not.toBeInTheDocument();
+  });
+
+  it("names the full email on the expanded trigger so a truncated address can be read", () => {
+    mockUseAuthorizedImpl = () => ({ ...customerAuth(), userEmail: "a-very-long-address-for-truncation@example.com" });
+
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+
+    expect(getAccountTrigger()).toHaveAttribute("title", "a-very-long-address-for-truncation@example.com");
   });
 
   it("offers an admin every display toggle", async () => {
