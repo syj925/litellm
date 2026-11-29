@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import hmac
 import os
 from collections.abc import Awaitable, Mapping
 from decimal import Context, Decimal, InvalidOperation, localcontext
@@ -29,8 +28,14 @@ from pydantic import (
 )
 
 from litellm.litellm_core_utils.get_model_cost_map import GetModelCostMap
-from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth
-from litellm.proxy.auth.network import TrustedProxyConfig, resolve_client_ip
+from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+from litellm.proxy._types import LitellmUserRoles, ProxyException, UserAPIKeyAuth
+from litellm.proxy.auth.password_policy import (
+    breached_password_error,
+    get_hibp_client,
+    is_password_breached,
+    validate_password_policy,
+)
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.utils import hash_password
 
@@ -59,6 +64,7 @@ from .models import (
     parse_discount,
 )
 from .pricing import as_mapping, catalog_candidates, catalog_source_label, validated_cache_write_tiers
+from .signup_limits import consume_signup_limit, signup_source_hash
 from .store import WalletStore, get_store
 from .trace_store import get_request_trace
 
@@ -496,28 +502,6 @@ async def _execute(operation: Awaitable[Mapping[str, JsonValue]]) -> dict[str, J
         raise HTTPException(status_code=503, detail="Retail storage is temporarily unavailable") from exc
 
 
-def _source_hash(request: Request) -> str:
-    client_ip, _ = resolve_client_ip(request, TrustedProxyConfig())
-    secret: Final = os.environ.get("RETAIL_RATE_LIMIT_SECRET") or os.environ.get("LITELLM_MASTER_KEY", "retail-signup")
-    return hmac.new(secret.encode(), (client_ip or "unknown").encode(), hashlib.sha256).hexdigest()
-
-
-async def _consume_signup_limit(store: WalletStore, source_hash: str) -> bool:
-    async with store.transaction() as connection:
-        cursor: Final = await connection.execute(
-            """INSERT INTO retail_signup_limits(source_hash,attempts) VALUES (%s,1)
-               ON CONFLICT(source_hash) DO UPDATE SET
-                   attempts=CASE WHEN retail_signup_limits.window_started_at < now()-interval '1 hour'
-                       THEN 1 ELSE LEAST(retail_signup_limits.attempts+1,6) END,
-                   window_started_at=CASE WHEN retail_signup_limits.window_started_at < now()-interval '1 hour'
-                       THEN now() ELSE retail_signup_limits.window_started_at END
-               RETURNING attempts""",
-            (source_hash,),
-        )
-        row: Final = await cursor.fetchone()
-        return row is not None and isinstance(row["attempts"], int) and row["attempts"] <= 5
-
-
 async def _register_user(
     store: WalletStore, user_id: str, email: str, password_hash: str, display_name: str | None
 ) -> bool:
@@ -616,21 +600,40 @@ async def config() -> dict[str, JsonValue]:
     }
 
 
+def password_settings() -> Mapping[str, object]:
+    from litellm.proxy.proxy_server import general_settings
+
+    return general_settings
+
+
 @router.post("/signup", status_code=201)
-async def signup(data: SignupRequest, request: Request, store: Store) -> dict[str, JsonValue]:
+async def signup(
+    data: SignupRequest,
+    request: Request,
+    store: Store,
+    settings: Annotated[Mapping[str, object], Depends(password_settings)],
+    hibp_client: Annotated[AsyncHTTPHandler, Depends(get_hibp_client)],
+) -> dict[str, JsonValue]:
     if not registration_enabled():
         raise HTTPException(status_code=403, detail="Registration is currently disabled")
+    password: Final = data.password.get_secret_value()
     try:
-        if not await _consume_signup_limit(store, _source_hash(request)):
+        validate_password_policy(password, settings)
+    except ProxyException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    try:
+        if not await consume_signup_limit(store, signup_source_hash(request)):
             raise HTTPException(status_code=429, detail="Too many registration attempts. Try again later")
-        password_hash: Final = await asyncio.to_thread(hash_password, data.password.get_secret_value())
+        if await is_password_breached(password, settings, hibp_client):
+            raise HTTPException(status_code=400, detail=breached_password_error().message)
+        password_hash: Final = await asyncio.to_thread(hash_password, password)
         user_id: Final = str(uuid4())
         email: Final = str(data.email).strip().lower()
         created: Final = await _register_user(store, user_id, email, password_hash, data.display_name)
         if not created:
             raise HTTPException(status_code=409, detail="Registration could not be completed with those details")
         return {"user_id": user_id, "email": email, "login_url": "/ui/login/"}
-    except psycopg.Error as exc:
+    except (psycopg.Error, PoolClosed, PoolTimeout, TooManyRequests) as exc:
         raise HTTPException(status_code=503, detail="Registration is temporarily unavailable") from exc
 
 

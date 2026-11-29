@@ -7,7 +7,6 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
 from psycopg_pool import PoolClosed, PoolTimeout, TooManyRequests
-from starlette.requests import Request
 
 from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
@@ -25,7 +24,6 @@ from litellm.proxy.retail.api import (
     _public_ledger_details,
     _PublicLedgerPage,
     _select_references,
-    _source_hash,
     _StoredModelPrice,
     _validate_discount_selection,
     _execute,
@@ -564,20 +562,6 @@ def test_manual_resolution_requires_an_explicit_unambiguous_operation(payload: d
 def test_explicit_zero_dollar_settlement_is_allowed() -> None:
     resolution: Final = ResolveRequest(action="settle", amount="0", reference="ticket-1", reason="No billable usage")
     assert resolution.amount == "0"
-
-
-def test_registration_rate_key_ignores_untrusted_forwarded_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RETAIL_RATE_LIMIT_SECRET", "test-only-source-key")
-    direct: Final = Request({"type": "http", "client": ("192.0.2.10", 1000), "headers": []})
-    forged: Final = Request(
-        {
-            "type": "http",
-            "client": ("192.0.2.10", 1000),
-            "headers": [(b"x-forwarded-for", b"198.51.100.99")],
-        }
-    )
-    assert _source_hash(direct) == _source_hash(forged)
-    assert "192.0.2.10" not in _source_hash(direct)
 
 
 @pytest.mark.asyncio

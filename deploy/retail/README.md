@@ -76,6 +76,10 @@
 
 先在 `litellm/ui/litellm-dashboard` 用 Node 24 执行 `npm ci && npm run build` 生成 `out`，再在 `stack` 目录执行 `docker compose -p retail -f ../litellm/deploy/retail/compose.base.yaml -f ../litellm/deploy/retail/compose.override.yaml up -d --build`。`compose.base.yaml` 提供 PostgreSQL 16（独立数据卷 `retail_postgres_data`，不对外暴露端口）和只绑定 `127.0.0.1` 的 4000 端口，反向代理指向该端口
 
+自助注册 `POST /retail/signup` 每个来源地址每小时最多 5 次，全站每小时最多 `RETAIL_SIGNUP_GLOBAL_HOURLY_LIMIT` 次（默认 60，只接受正整数，计数在 `retail_signup_limits` 的 `global` 行）。被来源限额拒绝的请求不占用全站额度，IPv6 地址按 /64 合并计数。密码同时要满足 `general_settings.password_policy_*` 规则，并默认经 haveibeenpwned 泄露检查，检查服务不可达时放行，可用 `password_policy_check_breached_passwords: false` 关闭
+
+OpenResty 跑在 docker 宿主机上时，容器看到的对端地址是 docker 网桥网关，若不声明可信代理，所有注册共用一个来源计数。在 `stack/.env` 设置 `RETAIL_TRUSTED_PROXY_RANGES` 为逗号分隔的 CIDR，通常是 `172.16.0.0/12`（可用 `docker network inspect retail_default` 查看实际网关），只有对端在这些网段内时才读取 `X-Forwarded-For`，并从右往左取第一个不在可信网段内的地址。反向代理必须用 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` 追加真实地址。默认留空表示不信任任何转发头，任一条目无效时整个设置作废并记录警告
+
 ## 接入与权限
 
 - [访问控制与脱敏](access-control.md)
