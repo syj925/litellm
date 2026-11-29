@@ -19533,6 +19533,11 @@ async def new_invitation(data: InvitationNew, user_api_key_dict: UserAPIKeyAuth 
 
         # Org/team admins can only invite users within their org/team
         if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+            if identity_provider_links_accounts_by_email(general_settings_view()):
+                raise HTTPException(
+                    status_code=403,
+                    detail={"error": "Only a proxy admin can invite people while SSO or JWT sign-in is configured"},
+                )
             can_invite: Final = await admin_can_invite_user(
                 target_user_id=data.user_id,
                 user_api_key_dict=user_api_key_dict,

@@ -113,6 +113,44 @@ def test_invitation_new_non_admin_forbidden(client, auth_as, monkeypatch, mock_p
     assert "role=" in err_text or "not allowed" in err_text.lower()
 
 
+@pytest.mark.parametrize(
+    ("role", "links_accounts_by_email", "expected_status"),
+    [
+        ("INTERNAL_USER", True, 403),
+        ("INTERNAL_USER", False, 200),
+        ("PROXY_ADMIN", True, 200),
+    ],
+    ids=["org-admin-under-jwt", "org-admin-without-idp", "proxy-admin-under-jwt"],
+)
+def test_invitation_new_under_sso_or_jwt_is_proxy_admin_only(
+    client, auth_as, monkeypatch, mock_prisma, role, links_accounts_by_email, expected_status
+):
+    from litellm.proxy import proxy_server as ps
+    from litellm.proxy._types import LitellmUserRoles
+    from litellm.proxy.management_helpers import user_invitation
+
+    created = []
+
+    async def _fake_create_invitation(data, user_api_key_dict):
+        created.append(data.user_id)
+        return _make_invitation(user_id=data.user_id)
+
+    async def _allowed(**kwargs):
+        return True
+
+    monkeypatch.setattr(ps, "prisma_client", mock_prisma)
+    monkeypatch.setattr(ps, "general_settings", {"enable_jwt_auth": links_accounts_by_email})
+    monkeypatch.setattr(ps, "user_has_admin_privileges", _allowed)
+    monkeypatch.setattr(ps, "admin_can_invite_user", _allowed)
+    monkeypatch.setattr(user_invitation, "create_invitation_for_user", _fake_create_invitation)
+
+    with auth_as(LitellmUserRoles[role]):
+        response = client.post("/invitation/new", json={"user_id": "user-target"})
+
+    assert response.status_code == expected_status
+    assert created == ([] if expected_status == 403 else ["user-target"])
+
+
 def test_invitation_new_db_not_connected_400(client, auth_as, monkeypatch):
     """prisma_client is None → 400 db_not_connected_error."""
     from litellm.proxy import proxy_server as ps
