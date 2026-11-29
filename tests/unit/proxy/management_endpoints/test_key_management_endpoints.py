@@ -23684,3 +23684,161 @@ async def test_an_unowned_key_without_a_team_or_org_keeps_making_unbound_keys_wh
     saved: Final = await _generate_key_as(None, caller_key=UserAPIKeyAuth(user_id=None, api_key="sk-unowned"))
 
     assert "organization_id" not in saved
+
+
+_GROUP_ROW_TIME: Final = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+
+def _channel_group_row(group_id: str) -> dict[str, object]:
+    return {
+        "group_id": group_id,
+        "display_name": group_id,
+        "price_ratio": 1.0,
+        "is_builtin": True,
+        "created_at": _GROUP_ROW_TIME,
+        "created_by": "admin",
+        "updated_at": _GROUP_ROW_TIME,
+        "updated_by": "admin",
+    }
+
+
+def _router_with_a_grouped_deployment() -> litellm.Router:
+    return litellm.Router(
+        model_list=[
+            {
+                "model_name": "claude-sonnet-5-5",
+                "litellm_params": {"model": "bedrock/us.anthropic.claude-sonnet-5-5"},
+                "model_info": {"id": "bedrock-sonnet", "access_groups": ["aws-bedrock"]},
+            }
+        ]
+    )
+
+
+def _prisma_with_channel_groups(*group_ids: str) -> MagicMock:
+    rows: Final = {group_id: _channel_group_row(group_id) for group_id in group_ids}
+    prisma_client: Final = MagicMock()
+    prisma_client.db.litellm_usertable.find_unique = AsyncMock(return_value=_caller_row())
+    prisma_client.db.litellm_channelgrouptable.find_unique = AsyncMock(
+        side_effect=lambda where: rows.get(where["group_id"])
+    )
+    prisma_client.db.litellm_channelgrouptable.find_many = AsyncMock(return_value=list(rows.values()))
+    return prisma_client
+
+
+async def _generate_key_in_group(
+    channel_group_id: str | None,
+    role: LitellmUserRoles,
+    llm_router: litellm.Router | None,
+) -> Mapping[str, object]:
+    generate_key: Final = AsyncMock(return_value={"key": "sk-new", "user_id": "alice"})
+    with (
+        patch("litellm.proxy.proxy_server.prisma_client", _prisma_with_channel_groups("aws-bedrock")),
+        patch("litellm.proxy.proxy_server.llm_router", llm_router),
+        patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()),
+        patch("litellm.proxy.proxy_server.premium_user", False),
+        patch("litellm.proxy.proxy_server.litellm_proxy_admin_name", "admin"),
+        patch("litellm.proxy.proxy_server.general_settings", {}),
+        patch(  # test-quality-ok: the key row is written by generate_key_helper_fn; its kwargs are the contract
+            "litellm.proxy.management_endpoints.key_management_endpoints.generate_key_helper_fn",
+            generate_key,
+        ),
+    ):
+        await _common_key_generation_helper(
+            data=GenerateKeyRequest(channel_group_id=channel_group_id),
+            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=role),
+            litellm_changed_by=None,
+            team_table=None,
+        )
+    saved: Final = generate_key.await_args
+    assert saved is not None
+    return saved.kwargs
+
+
+@pytest.mark.asyncio
+async def test_a_key_is_created_in_the_channel_group_it_names() -> None:
+    saved: Final = await _generate_key_in_group(
+        "aws-bedrock", LitellmUserRoles.INTERNAL_USER, _router_with_a_grouped_deployment()
+    )
+
+    assert saved["channel_group_id"] == "aws-bedrock"
+
+
+@pytest.mark.parametrize("role", [LitellmUserRoles.INTERNAL_USER, LitellmUserRoles.PROXY_ADMIN])
+@pytest.mark.asyncio
+async def test_a_key_in_an_unknown_channel_group_is_refused(role: LitellmUserRoles) -> None:
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_in_group("no-such-group", role, _router_with_a_grouped_deployment())
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": "Unknown channel group no-such-group"}
+
+
+@pytest.mark.asyncio
+async def test_a_customer_key_without_a_channel_group_is_refused_once_groups_are_in_use() -> None:
+    with pytest.raises(HTTPException) as exc:
+        await _generate_key_in_group(None, LitellmUserRoles.INTERNAL_USER, _router_with_a_grouped_deployment())
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": "Choose a channel group for this key"}
+
+
+@pytest.mark.asyncio
+async def test_a_proxy_admin_may_create_an_ungrouped_key() -> None:
+    saved: Final = await _generate_key_in_group(
+        None, LitellmUserRoles.PROXY_ADMIN, _router_with_a_grouped_deployment()
+    )
+
+    assert saved.get("channel_group_id") is None
+
+
+@pytest.mark.asyncio
+async def test_a_customer_key_needs_no_channel_group_while_no_deployment_is_in_one() -> None:
+    saved: Final = await _generate_key_in_group(None, LitellmUserRoles.INTERNAL_USER, None)
+
+    assert saved.get("channel_group_id") is None
+
+
+def _stored_key(channel_group_id: str) -> LiteLLM_VerificationToken:
+    return LiteLLM_VerificationToken(token="hashed-key", user_id="alice", channel_group_id=channel_group_id)
+
+
+@pytest.mark.asyncio
+async def test_a_key_update_moves_the_key_to_another_channel_group() -> None:
+    from litellm.proxy.management_endpoints.key_management_endpoints import _validate_key_channel_group
+
+    update: Final = UpdateKeyRequest(key="hashed-key", channel_group_id="claude-official")
+    with patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()):
+        await _validate_key_channel_group(
+            update.channel_group_id,
+            UserAPIKeyAuth(user_id="alice", user_role=LitellmUserRoles.INTERNAL_USER),
+            _prisma_with_channel_groups("aws-bedrock", "claude-official"),
+            _router_with_a_grouped_deployment(),
+        )
+    written: Final = await prepare_key_update_data(data=update, existing_key_row=_stored_key("aws-bedrock"))
+
+    assert written["channel_group_id"] == "claude-official"
+
+
+@pytest.mark.parametrize(
+    ("channel_group_id", "error"), [(None, "Choose a channel group for this key"), ("gone", "Unknown channel group gone")]
+)
+@pytest.mark.asyncio
+async def test_a_customer_cannot_move_a_key_out_of_every_channel_group_or_into_an_unknown_one(
+    channel_group_id: str | None, error: str
+) -> None:
+    with (
+        patch("litellm.proxy.proxy_server.user_api_key_cache", UserApiKeyCache()),
+        pytest.raises(HTTPException) as exc,
+    ):
+        await _validate_update_key_data(
+            data=UpdateKeyRequest(key="hashed-key", channel_group_id=channel_group_id),
+            existing_key_row=_stored_key("aws-bedrock"),
+            user_api_key_dict=UserAPIKeyAuth(user_id="alice", user_role=LitellmUserRoles.INTERNAL_USER),
+            llm_router=_router_with_a_grouped_deployment(),
+            premium_user=False,
+            prisma_client=_prisma_with_channel_groups("aws-bedrock"),
+            user_api_key_cache=UserApiKeyCache(),
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {"error": error}

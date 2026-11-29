@@ -699,6 +699,9 @@ from litellm.proxy.management_endpoints.cache_settings_endpoints import (
 from litellm.proxy.management_endpoints.callback_management_endpoints import (
     router as callback_management_endpoints_router,
 )
+from litellm.proxy.management_endpoints.channel_group_endpoints import (
+    router as channel_group_router,
+)
 from litellm.proxy.management_endpoints.common_utils import (  # noqa: F401, RUF100  # legacy module exports
     _user_has_admin_privileges,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     _user_has_admin_view,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
@@ -994,6 +997,7 @@ from litellm.proxy.utils import (  # noqa: F401, RUF100  # legacy module exports
 )
 from litellm.proxy.video_endpoints.endpoints import router as video_router
 from litellm.repositories.base_repository import SupportsModelDump
+from litellm.repositories.channel_group_repository import BuiltinSeeder, ChannelGroupRepository
 from litellm.repositories.credentials_repository import CredentialsRepository
 from litellm.repositories.prisma_protocols import TableActions
 from litellm.responses.streaming_iterator import drain_logging_tasks
@@ -1794,6 +1798,7 @@ async def _proxy_startup_event(app: FastAPI) -> AsyncGenerator[ProxyLifespanStat
         else None
     )
     if prisma_client is not None:
+        await ProxyStartupEvent.seed_builtin_channel_groups(ChannelGroupRepository(prisma_client))
         await ProxyStartupEvent.update_default_team_member_budget()
 
         ## SYNC UI SETTINGS ##
@@ -11187,6 +11192,14 @@ class ProxyStartupEvent:
     _warm_global_spend_cache = warm_global_spend_cache
 
     @classmethod
+    async def seed_builtin_channel_groups(cls, store: BuiltinSeeder) -> None:
+        """Create the built-in channel groups that don't exist yet, leaving an admin's edits to existing ones alone."""
+        try:
+            await store.seed_builtins(LITELLM_PROXY_ADMIN_NAME)
+        except Exception:  # noqa: BLE001  # a seeding failure must not stop the proxy from booting
+            verbose_proxy_logger.exception("Could not create the built-in channel groups")
+
+    @classmethod
     async def update_default_team_member_budget(cls):
         """Update the default team member budget"""
         if litellm.default_internal_user_params is None:
@@ -12594,11 +12607,20 @@ async def model_list(
         return_wildcard_routes=include_wildcard_routes,
         user_api_key_cache=user_api_key_cache,
     )
+    group_id: Final = user_api_key_dict.effective_channel_group_id
+    group_models: Final = (
+        None
+        if group_id is None
+        else frozenset(() if llm_router is None else llm_router.registry().access_groups().get(group_id, ()))
+    )
+    offered_models: Final = (
+        available_models if group_models is None else [m for m in available_models if m in group_models]
+    )
     offers_typesafe_allowlist_names: Final = (
         asks_for_allowlist_names and team_id is None and user_api_key_has_admin_view(user_api_key_dict)
     )
     typesafe_names_to_offer: Final = typesafe_allowlist_model_names() if offers_typesafe_allowlist_names else ()
-    all_models = [*available_models, *(name for name in typesafe_names_to_offer if name not in available_models)]
+    all_models = [*offered_models, *(name for name in typesafe_names_to_offer if name not in offered_models)]
 
     undiscoverable_names: Final = undiscoverable_model_names(
         all_models, llm_router, user_api_key_dict, team_id or user_api_key_dict.team_id
@@ -21821,6 +21843,7 @@ app.include_router(plugin_router)
 app.include_router(cost_tracking_settings_router)
 app.include_router(subscription_accounts_router)
 app.include_router(rate_limit_tier_router)
+app.include_router(channel_group_router)
 app.include_router(prompt_caching_requests_router)
 app.include_router(router_settings_router)
 app.include_router(fallback_management_router)

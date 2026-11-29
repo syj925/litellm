@@ -49,6 +49,7 @@ from litellm.proxy.common_utils.auth_cache_invalidation_pubsub import evict_and_
 from litellm.proxy.common_utils.openai_error_payload import proxy_exception_for
 from litellm.proxy.common_utils.timezone_utils import get_budget_reset_time
 from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
+from litellm.proxy.management_endpoints import channel_group_endpoints
 from litellm.proxy.management_endpoints.budget_management_endpoints import (
     new_budget,
     update_budget,
@@ -82,6 +83,7 @@ from litellm.repositories.account_repository import (
     OrgInviteStore,
 )
 from litellm.repositories.budget_repository import BudgetRepository
+from litellm.repositories.channel_group_repository import ChannelGroupStore, OrganizationNotFound
 from litellm.repositories.chunked_in import find_many_in
 from litellm.repositories.object_permission_repository import ObjectPermissionRepository
 from litellm.repositories.organization_repository import OrganizationRepository
@@ -90,6 +92,10 @@ from litellm.repositories.team_repository import TeamRepository
 from litellm.repositories.user_repository import UserRepository
 from litellm.repositories.verification_token_repository import (
     VerificationTokenRepository,
+)
+from litellm.types.proxy.management_endpoints.channel_groups import (
+    OrganizationDiscountRequest,
+    OrganizationDiscountResponse,
 )
 from litellm.types.proxy.management_endpoints.common_daily_activity import (
     SpendAnalyticsPaginatedResponse,
@@ -1819,3 +1825,30 @@ async def add_member_to_organization(
 
     except Exception as e:
         raise ValueError(f"Error adding member={member} to organization={organization_id}: {e}")
+
+
+@router.post(
+    "/organization/discount",
+    tags=["organization management"],
+    response_model=OrganizationDiscountResponse,
+)
+async def set_organization_discount(
+    data: OrganizationDiscountRequest,
+    user_api_key_dict: Annotated[UserAPIKeyAuth, Depends(user_api_key_auth)],
+    repository: Annotated[ChannelGroupStore, Depends(channel_group_endpoints.get_channel_group_repository)],
+    evict: Annotated[channel_group_endpoints.CacheEvictor, Depends(channel_group_endpoints.get_cache_evictor)],
+) -> OrganizationDiscountResponse:
+    """Set the discount every key in an organization is billed at, on top of its channel group's price ratio
+    (`0.9` is 10% off). Only proxy admins can set it, so organization admins can't discount their own spend."""
+    channel_group_endpoints.require_proxy_admin(user_api_key_dict, "set an organization's discount")
+    updated: Final = await repository.set_org_discount(
+        data.organization_id, data.discount_multiplier, channel_group_endpoints.actor(user_api_key_dict)
+    )
+    if isinstance(updated, OrganizationNotFound):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail={"error": f"No organization {data.organization_id}"}
+        )
+    await evict((f"org_id:{data.organization_id}", f"org_id:{data.organization_id}:with_budget"))
+    return OrganizationDiscountResponse(
+        organization_id=data.organization_id, discount_multiplier=updated.discount_multiplier
+    )

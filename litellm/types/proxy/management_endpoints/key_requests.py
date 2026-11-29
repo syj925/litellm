@@ -47,6 +47,7 @@ class KeyRequestBase(GenerateRequestBase):
     )
     router_settings: UpdateRouterConfig | None = None
     access_group_ids: list[str] | None = None
+    channel_group_id: str | None = None
 
     @field_validator("router_settings")
     @classmethod

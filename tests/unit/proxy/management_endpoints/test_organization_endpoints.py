@@ -2098,3 +2098,25 @@ async def test_the_last_org_admin_cannot_be_demoted(
     else:
         await demote
         db.db.litellm_organizationmembership.update.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_legacy_update_cannot_change_the_org_discount(monkeypatch):
+    prisma = await _run_legacy_update_organization(
+        monkeypatch,
+        body={"organization_id": "org-1", "organization_alias": "renamed", "discount_multiplier": 0.01},
+        existing_budget_id="budget-1",
+    )
+
+    written = prisma.db.litellm_organizationtable.update.await_args.kwargs["data"]
+    assert written["organization_alias"] == "renamed"
+    assert "discount_multiplier" not in written
+
+
+def test_v2_update_refuses_an_org_discount():
+    from pydantic import ValidationError
+
+    from litellm.proxy._types import OrganizationUpdateRequestV2
+
+    with pytest.raises(ValidationError, match="discount_multiplier"):
+        OrganizationUpdateRequestV2.model_validate({"discount_multiplier": 0.01})

@@ -4261,3 +4261,63 @@ async def test_shutdown_waits_for_enqueue_producers_before_stopping_worker() -> 
         assert worker.pending_count == 0
     finally:
         await worker.stop(discard_pending=True)
+
+
+@pytest.mark.parametrize(("group_id", "expected"), [("aws-bedrock", ["claude-sonnet-5-5"]), (None, None)])
+@pytest.mark.asyncio
+async def test_model_list_shows_a_grouped_key_only_its_groups_models(
+    monkeypatch: pytest.MonkeyPatch, group_id: str | None, expected: list[str] | None
+) -> None:
+    router: Final = litellm.Router(
+        model_list=[
+            {
+                "model_name": "claude-sonnet-5-5",
+                "litellm_params": {"model": "bedrock/us.anthropic.claude-sonnet-5-5"},
+                "model_info": {"access_groups": ["aws-bedrock"]},
+            },
+            {
+                "model_name": "official-only",
+                "litellm_params": {"model": "anthropic/claude-sonnet-5-5", "api_key": "sk-fake"},
+                "model_info": {"access_groups": ["claude-official"]},
+            },
+            {"model_name": "ungrouped", "litellm_params": {"model": "openai/gpt-6.1-sol", "api_key": "sk-fake"}},
+        ]
+    )
+    monkeypatch.setattr(litellm.proxy.proxy_server, "llm_router", router)
+    monkeypatch.setattr(litellm.proxy.proxy_server, "llm_model_list", router.model_list)
+    monkeypatch.setattr(litellm.proxy.proxy_server, "prisma_client", None)
+    monkeypatch.setattr(litellm.proxy.proxy_server, "user_model", None)
+    monkeypatch.setattr(litellm.proxy.proxy_server, "general_settings", {})
+    key: Final = UserAPIKeyAuth(api_key="sk-test", channel_group_id=group_id)
+    key.effective_channel_group_id = group_id
+
+    response: Final = await litellm.proxy.proxy_server.model_list(user_api_key_dict=key)
+
+    listed: Final = sorted(model["id"] for model in response["data"])
+    assert listed == (expected if expected is not None else ["claude-sonnet-5-5", "official-only", "ungrouped"])
+
+
+class _SeedingStore:
+    def __init__(self, failure: Exception | None) -> None:
+        self.failure = failure
+        self.seeded_by: tuple[str, ...] = ()
+
+    async def seed_builtins(self, actor: str) -> None:
+        self.seeded_by = (*self.seeded_by, actor)
+        if self.failure is not None:
+            raise self.failure
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("table LiteLLM_ChannelGroupTable does not exist")])
+@pytest.mark.asyncio
+async def test_startup_seeds_the_builtin_channel_groups_and_boots_even_if_seeding_fails(
+    failure: Exception | None,
+) -> None:
+    from litellm.constants import LITELLM_PROXY_ADMIN_NAME
+    from litellm.proxy.proxy_server import ProxyStartupEvent
+
+    store: Final = _SeedingStore(failure)
+
+    await ProxyStartupEvent.seed_builtin_channel_groups(store)
+
+    assert store.seeded_by == (LITELLM_PROXY_ADMIN_NAME,)
