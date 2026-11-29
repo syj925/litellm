@@ -2359,6 +2359,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/channel_group/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Channel Group Catalog
+         * @description Every channel group a key can be created in, with the multiplier the caller's organization is billed at in
+         *     each one (the group's price ratio times the organization's discount) and the model names it offers.
+         */
+        get: operations["channel_group_catalog_channel_group_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel_group/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Channel Group
+         * @description Delete a channel group. Built-in groups can't be deleted, and neither can a group a key or deployment uses.
+         */
+        post: operations["delete_channel_group_channel_group_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel_group/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Channel Group Info
+         * @description One channel group, as `/channel_group/list` shows it.
+         */
+        get: operations["channel_group_info_channel_group_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel_group/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Channel Groups
+         * @description Every channel group with the public model names and deployments in it, how many keys use it, and the model
+         *     names whose deployments bill different list prices.
+         */
+        get: operations["list_channel_groups_channel_group_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel_group/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Channel Group
+         * @description Create a channel group. Its `group_id` is the access group a deployment lists in `model_info.access_groups`
+         *     to join it, and every key in the group is billed at `price_ratio` times list price.
+         */
+        post: operations["new_channel_group_channel_group_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel_group/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Channel Group
+         * @description Change a channel group's name, description or price ratio. Only the fields named in the request are written.
+         *     Keys in the group are billed at a new ratio from their next request on.
+         */
+        post: operations["update_channel_group_channel_group_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/completions": {
         parameters: {
             query?: never;
@@ -11701,6 +11825,27 @@ export interface paths {
          *     - organization_ids: List[str] - The organization ids to delete.
          */
         delete: operations["delete_organization_organization_delete_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organization/discount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Organization Discount
+         * @description Set the discount every key in an organization is billed at, on top of its channel group's price ratio
+         *     (`0.9` is 10% off). Only proxy admins can set it, so organization admins can't discount their own spend.
+         */
+        post: operations["set_organization_discount_organization_discount_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -29101,6 +29246,71 @@ export interface components {
             /** User Id */
             user_id: string;
         };
+        /** ChannelGroupAdminView */
+        ChannelGroupAdminView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Deployment Count */
+            deployment_count: number;
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group Id */
+            group_id: string;
+            /**
+             * Is Builtin
+             * @default false
+             */
+            is_builtin: boolean;
+            /** Key Count */
+            key_count: number;
+            /** Model Names */
+            model_names: string[];
+            /** Price Mismatch Models */
+            price_mismatch_models: string[];
+            /**
+             * Price Ratio
+             * @default 1
+             */
+            price_ratio: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /** ChannelGroupCatalog */
+        ChannelGroupCatalog: {
+            /** Discount Multiplier */
+            discount_multiplier: number;
+            /** Groups */
+            groups: components["schemas"]["ChannelGroupCatalogEntry"][];
+            /** Organization Id */
+            organization_id: string | null;
+        };
+        /** ChannelGroupCatalogEntry */
+        ChannelGroupCatalogEntry: {
+            /** Description */
+            description: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Effective Multiplier */
+            effective_multiplier: number;
+            /** Group Id */
+            group_id: string;
+            /** Model Names */
+            model_names: string[];
+            /** Price Ratio */
+            price_ratio: number;
+        };
         /** ChatCompletionAnnotation */
         ChatCompletionAnnotation: {
             /**
@@ -32157,6 +32367,11 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** DeleteChannelGroupRequest */
+        DeleteChannelGroupRequest: {
+            /** Group Id */
+            group_id: string;
+        };
         /**
          * DeleteCustomerRequest
          * @description Delete multiple Customers
@@ -33287,6 +33502,8 @@ export interface components {
             budget_id?: string | null;
             /** Budget Limits */
             budget_limits?: components["schemas"]["BudgetLimitEntry"][] | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -33451,6 +33668,8 @@ export interface components {
             budget_id?: string | null;
             /** Budget Limits */
             budget_limits?: components["schemas"]["BudgetLimitEntry"][] | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -34812,6 +35031,39 @@ export interface components {
             /** Tpm Limit */
             tpm_limit?: number | null;
         };
+        /** LiteLLM_ChannelGroupTable */
+        LiteLLM_ChannelGroupTable: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group Id */
+            group_id: string;
+            /**
+             * Is Builtin
+             * @default false
+             */
+            is_builtin: boolean;
+            /**
+             * Price Ratio
+             * @default 1
+             */
+            price_ratio: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
+        };
         /**
          * LiteLLM_DeletedTeamTable
          * @description Audit record for deleted teams; mirrors the team plus deletion metadata.
@@ -34974,6 +35226,8 @@ export interface components {
             }[] | null;
             /** Budget Reset At */
             budget_reset_at?: string | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -35579,6 +35833,11 @@ export interface components {
             budget_id: string;
             /** Created By */
             created_by: string;
+            /**
+             * Discount Multiplier
+             * @default 1
+             */
+            discount_multiplier: number;
             litellm_budget_table?: components["schemas"]["LiteLLM_BudgetTable"] | null;
             /** Metadata */
             metadata?: {
@@ -35633,6 +35892,11 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string;
+            /**
+             * Discount Multiplier
+             * @default 1
+             */
+            discount_multiplier: number;
             litellm_budget_table?: components["schemas"]["LiteLLM_BudgetTableFull"] | null;
             /**
              * Members
@@ -36909,6 +37173,8 @@ export interface components {
             }[] | null;
             /** Budget Reset At */
             budget_reset_at?: string | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -39430,6 +39696,20 @@ export interface components {
              */
             type: "namespace";
         };
+        /** NewChannelGroupRequest */
+        NewChannelGroupRequest: {
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group Id */
+            group_id: string;
+            /**
+             * Price Ratio
+             * @default 1
+             */
+            price_ratio: number;
+        };
         /**
          * NewCustomerRequest
          * @description Create a new customer, allocate a budget to them
@@ -39732,6 +40012,11 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string;
+            /**
+             * Discount Multiplier
+             * @default 1
+             */
+            discount_multiplier: number;
             litellm_budget_table?: components["schemas"]["LiteLLM_BudgetTable"] | null;
             /** Metadata */
             metadata?: {
@@ -40250,6 +40535,8 @@ export interface components {
             budget_id?: string | null;
             /** Budget Limits */
             budget_limits?: components["schemas"]["BudgetLimitEntry"][] | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -40727,6 +41014,20 @@ export interface components {
             updated_organization_memberships: components["schemas"]["LiteLLM_OrganizationMembershipTable"][];
             /** Updated Users */
             updated_users: components["schemas"]["LiteLLM_UserTable"][];
+        };
+        /** OrganizationDiscountRequest */
+        OrganizationDiscountRequest: {
+            /** Discount Multiplier */
+            discount_multiplier: number;
+            /** Organization Id */
+            organization_id: string;
+        };
+        /** OrganizationDiscountResponse */
+        OrganizationDiscountResponse: {
+            /** Discount Multiplier */
+            discount_multiplier: number;
+            /** Organization Id */
+            organization_id: string;
         };
         /** OrganizationMemberAddRequest */
         OrganizationMemberAddRequest: {
@@ -42849,6 +43150,8 @@ export interface components {
             budget_id?: string | null;
             /** Budget Limits */
             budget_limits?: components["schemas"]["BudgetLimitEntry"][] | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -49064,6 +49367,17 @@ export interface components {
              */
             blocked_users: string[];
         };
+        /** UpdateChannelGroupRequest */
+        UpdateChannelGroupRequest: {
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Group Id */
+            group_id: string;
+            /** Price Ratio */
+            price_ratio?: number | null;
+        };
         /** UpdateCredentialItem */
         UpdateCredentialItem: {
             /** Credential Info */
@@ -49169,6 +49483,8 @@ export interface components {
             budget_id?: string | null;
             /** Budget Limits */
             budget_limits?: components["schemas"]["BudgetLimitEntry"][] | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -50281,6 +50597,8 @@ export interface components {
             }[] | null;
             /** Budget Reset At */
             budget_reset_at?: string | null;
+            /** Channel Group Id */
+            channel_group_id?: string | null;
             /**
              * Config
              * @default {}
@@ -55548,6 +55866,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CallbacksByType"];
+                };
+            };
+        };
+    };
+    channel_group_catalog_channel_group_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroupCatalog"];
+                };
+            };
+        };
+    };
+    delete_channel_group_channel_group_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteChannelGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_ChannelGroupTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_group_info_channel_group_info_get: {
+        parameters: {
+            query: {
+                group_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroupAdminView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_channel_groups_channel_group_list_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroupAdminView"][];
+                };
+            };
+        };
+    };
+    new_channel_group_channel_group_new_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewChannelGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_ChannelGroupTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_channel_group_channel_group_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateChannelGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteLLM_ChannelGroupTable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -69042,6 +69530,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiteLLM_OrganizationTableWithMembers"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_organization_discount_organization_discount_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationDiscountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationDiscountResponse"];
                 };
             };
             /** @description Validation Error */
